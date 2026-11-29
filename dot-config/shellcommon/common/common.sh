@@ -66,6 +66,7 @@ export CARGO_HOME="$RUST_DIR/.cargo"
 [ -s "$CARGO_HOME/env" ] && source "$CARGO_HOME/env"
 
 # go environment
+# Fix macos: export GOROOT="$(brew --prefix go)/libexec"
 GO_DIR="$msp/go"
 export GOROOT="$GO_DIR"
 export GOBIN="$GOROOT/bin"
