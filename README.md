@@ -19,7 +19,7 @@ Run the installer from the repository root directory:
 ./zenmoi install
 ```
 
-zenmoi installs the components in two ways:
+zenmoi installs the components in three ways:
 
 * The home rc files such as `~/.gitconfig`, `~/.bashrc`, `~/.zshrc` and
   `~/.tmux.conf` are __generated__ as real files by the scripts in
@@ -29,22 +29,30 @@ zenmoi installs the components in two ways:
   generated when its tool is installed, e.g. `~/.quiltrc` only with
   `quilt`, and settings of optional tools are skipped when missing, e.g.
   the git-delta pager.
-* The hand written configs are symlinked: the directories in `dot-config/`
-  into `$XDG_CONFIG_HOME` and the custom executables in `dot-local/bin/`
-  into `~/.local/bin`.
+* The hand written vimrex editor configs in `dot-config/nvim` are copied
+  by `scripts/vimrex.bash` for the selected editor: vim, nvim or both.
+  With both the vim configs are linked to the nvim configs so that the
+  editors share the same files.
+* The remaining hand written configs are symlinked: the directories in
+  `dot-config/` into `$XDG_CONFIG_HOME` and the custom executables in
+  `dot-local/bin/` into `~/.local/bin`.
 
 Every installed file is tracked in the state store at
 `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`, following the XDG
 Base Directory Specification.
 
 A user has one login shell, e.g. bash, and may prefer a different shell,
-e.g. zsh. The rc of the login shell is always installed and the preferred
-shell is added when it differs. An interactive install asks for such
-preferences, an unattended install applies the defaults without asking.
-An existing file is only replaced after asking, else it is skipped.
+e.g. zsh, and a preferred editor: vim, nvim or both. The rc of the login
+shell is always installed and the preferred shell is added when it
+differs. An interactive install asks for such preferences, an unattended
+install applies the defaults without asking. Preferences can also be
+preset with the environment variables `ZENMOI_SHELL`, `ZENMOI_EDITOR` and
+`ZENMOI_SSH`. An existing file is only replaced after asking, else it is
+skipped.
 
-Each config can also be installed or removed alone with its generator
-script, e.g. `scripts/tmux.bash install|uninstall`.
+Each component can also be installed or removed alone with its script,
+e.g. `scripts/tmux.bash install|uninstall` or
+`scripts/vimrex.bash install both`.
 
 Uninstall
 ---------
@@ -91,6 +99,12 @@ Unattended install applying the defaults, e.g. in a setup script:
 
 ```bash
 ./zenmoi install < /dev/null
+```
+
+Unattended install with preset preferences:
+
+```bash
+ZENMOI_EDITOR=nvim ./zenmoi install < /dev/null
 ```
 
 Generate a single config, the tool must be installed:

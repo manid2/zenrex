@@ -2,9 +2,10 @@
 
 # zenmoi - installer of the zenrex workspace.
 #
-# Installs the configurations by generating the config files with the
-# scripts in scripts/ and by symlinking the hand written configs in the
-# dot-* files, dot-config/ and dot-local/ directories.
+# Installs the components with the scripts in scripts/: the rc files are
+# generated, the vimrex editor configs are copied for the selected editor
+# and the remaining hand written configs in the dot-* files, dot-config/
+# and dot-local/ directories are symlinked.
 #
 # Only the files installed by zenmoi are ever removed on uninstall. Every
 # installed file is tracked in the state store at:
@@ -121,6 +122,30 @@ ask_pref () {
 			;;
 		esac
 	done
+}
+
+# Print a preference from the environment variable <env_name> or ask for
+# it with ask_pref, e.g. ZENMOI_EDITOR presets the preferred editor. This
+# allows unattended installs to select a preference instead of the default
+# and is also used by the tests.
+# Usage: pref_or_ask <env_name> <prompt> <default> <answer> [<answer>...]
+pref_or_ask () {
+	local env_name="$1" prompt="$2" default="$3"
+	shift 3
+	local valid="$*" preset
+	preset="$(printenv "$env_name")" || preset=""
+	if [ -n "$preset" ]; then
+		case " $valid " in
+		*" $preset "*)
+			echo "$preset"
+			return 0
+			;;
+		*)
+			echo "WARN: invalid $env_name '$preset', using the default." >&2
+			;;
+		esac
+	fi
+	ask_pref "$prompt" "$default" "$@"
 }
 
 # Back up an existing file or directory with a timestamp suffix.
@@ -388,46 +413,11 @@ install_config () {
 			continue
 		fi
 		src="${src%/}"
+		if [ "${src##*/}" = "nvim" ]; then
+			# The nvim configs are installed by scripts/vimrex.bash.
+			continue
+		fi
 		link_item "$src" "$xdg_config/${src##*/}"
-	done
-}
-
-# Symlink the nvim configs so that plain vim can use them too.
-link_vimrc () {
-	local nvim_home="$xdg_config/nvim"
-	local nvim_autoload="$nvim_home/autoload"
-	local nvim_data="$xdg_data/nvim"
-	local vim_home="$HOME/.vim"
-	local vim_autoload="$vim_home/autoload"
-	local src
-
-	mkdir -pv "$vim_autoload"
-
-	# link ~/.vimrc to nvim init.vim
-	link_item "$nvim_home/init.vim" "$HOME/.vimrc"
-
-	# link vim-plug in nvim data to vim autoload
-	mkdir -pv "$nvim_data/site/autoload"
-	link_item "$nvim_data/site/autoload/plug.vim" "$vim_autoload/plug.vim"
-
-	# link 'plugged' in nvim data to vim home
-	mkdir -pv "$nvim_data/plugged"
-	link_item "$nvim_data/plugged" "$vim_home/plugged"
-
-	# link all files and folders in nvim home to vim home
-	for src in "$nvim_home"/*; do
-		if [ ! -e "$src" ]; then
-			continue
-		fi
-		link_item "$src" "$vim_home/${src##*/}"
-	done
-
-	# link all files and folders in nvim autoload to vim autoload
-	for src in "$nvim_autoload"/*; do
-		if [ ! -e "$src" ]; then
-			continue
-		fi
-		link_item "$src" "$vim_autoload/${src##*/}"
 	done
 }
 
@@ -436,13 +426,23 @@ link_vimrc () {
 # applies the defaults, e.g. the preferred shell defaults to the login
 # shell.
 install_generated () {
-	local login_sh pref_sh shells=() shell pref_ssh
+	local login_sh pref_sh shells=() shell pref_ssh editor editor_target
+
+	# The vimrex editor suite, vim is the unattended default.
+	editor="$(pref_or_ask ZENMOI_EDITOR "Preferred editor?" vim vim nvim both)"
+	if [ "$editor" = "nvim" ]; then
+		editor_target="$xdg_config/nvim"
+	else
+		editor_target="$HOME/.vimrc"
+	fi
+	gen_item vimrex.bash "$editor_target" "$editor"
 
 	# A user has one login shell and may prefer a different shell, e.g.
 	# login with bash and prefer zsh. The rc of the login shell is always
 	# installed and the preferred shell is added when it differs.
 	login_sh="$(login_shell)"
-	pref_sh="$(ask_pref "Preferred shell?" "$login_sh" bash zsh)"
+	pref_sh="$(pref_or_ask ZENMOI_SHELL "Preferred shell?" "$login_sh" \
+		bash zsh)"
 
 	shells=("$login_sh")
 	if [ "$pref_sh" != "$login_sh" ]; then
@@ -460,7 +460,8 @@ install_generated () {
 
 	# The ssh config is a placeholder template, only generate it when
 	# preferred and adapt it before use.
-	pref_ssh="$(ask_pref "Generate the ssh config template?" no yes no)"
+	pref_ssh="$(pref_or_ask ZENMOI_SSH "Generate the ssh config template?" \
+		no yes no)"
 	if [ "$pref_ssh" = "yes" ]; then
 		gen_item sshconfig.bash "$HOME/.ssh/config"
 	fi
@@ -472,7 +473,6 @@ cmd_install () {
 	install_home
 	install_local_bin
 	install_config
-	link_vimrc
 	install_generated
 	state_save
 	echo "Install complete, state saved in $(tilde "$state_file")."

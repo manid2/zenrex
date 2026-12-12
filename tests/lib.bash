@@ -29,9 +29,11 @@ new_test_env () {
 	# Base system commands only, so that tools like quilt or tmux are not
 	# found unless a test adds a stub for them.
 	export PATH="$TEST_ROOT/bin:/usr/bin:/bin"
-	# Generator path overrides must not leak between the tests.
+	# Generator path overrides and preference presets must not leak
+	# between the tests.
 	unset BASHRC_PATH ZSHRC_PATH LYNXRC_PATH QUILTRC_PATH RIPGREPRC_PATH
 	unset TMUX_CONF_PATH SSH_CONFIG_PATH GIT_CONFIG_GLOBAL
+	unset ZENMOI_EDITOR ZENMOI_SHELL ZENMOI_SSH
 }
 
 # stub_tool <name>: add a command stub that is found as an installed tool.

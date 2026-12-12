@@ -38,8 +38,16 @@ test_unattended_install_zsh_login () {
 	assert_link "$HOME/.local/bin/dictls" "~/.local/bin/dictls is linked"
 	assert_link "$HOME/.config/shrex" "~/.config/shrex is linked"
 	assert_link "$HOME/.config/zshrex" "~/.config/zshrex is linked"
-	assert_link "$HOME/.config/nvim" "~/.config/nvim is linked"
-	assert_link "$HOME/.vimrc" "~/.vimrc is linked"
+
+	# The default editor is vim, the configs are copied to ~/.vim.
+	assert_missing "$HOME/.config/nvim" "nvim configs are not installed"
+	assert_file "$HOME/.vimrc" "~/.vimrc is a copied file"
+	assert_file "$HOME/.vim/init.vim" "~/.vim/init.vim is a copied file"
+	if cmp -s "$repo/dot-config/nvim/init.vim" "$HOME/.vimrc"; then
+		t_ok "~/.vimrc is a copy of the nvim init.vim"
+	else
+		t_fail "~/.vimrc is a copy of the nvim init.vim"
+	fi
 
 	# Generated configs.
 	assert_file "$HOME/.gitconfig" "~/.gitconfig is generated"
@@ -92,6 +100,42 @@ test_install_with_tools_installed () {
 		"gitconfig sets the git-lfs filters when installed"
 }
 
+test_install_editor_nvim () {
+	export ZENMOI_EDITOR=nvim
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_file "$HOME/.config/nvim/init.vim" \
+		"nvim configs are copied to ~/.config/nvim"
+	assert_grep "$(state_file)" \
+		"$(printf 'gen\t%s/.config/nvim\tvimrex.bash\tnvim' "$HOME")" \
+		"state records the vimrex generation with its argument"
+	assert_missing "$HOME/.vimrc" "~/.vimrc is not installed"
+	assert_missing "$HOME/.vim" "~/.vim is not installed"
+}
+
+test_install_editor_both () {
+	export ZENMOI_EDITOR=both
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_file "$HOME/.config/nvim/init.vim" \
+		"nvim configs are copied to ~/.config/nvim"
+	assert_link "$HOME/.vimrc" \
+		"~/.vimrc is linked to the nvim init.vim"
+	assert_link "$HOME/.vim/init.vim" \
+		"~/.vim/init.vim is linked to the nvim configs"
+	assert_link "$HOME/.vim/colors.vim" \
+		"~/.vim/colors.vim is linked to the nvim configs"
+}
+
+test_install_pref_shell_from_env () {
+	export SHELL=/bin/bash
+	export ZENMOI_SHELL=zsh
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_file "$HOME/.bashrc" "generates the rc of the login shell"
+	assert_file "$HOME/.zshrc" "generates the rc of ZENMOI_SHELL"
+}
+
 test_install_skips_existing_foreign_file () {
 	export SHELL=/bin/bash
 	echo "# foreign bashrc" > "$HOME/.bashrc"
@@ -129,7 +173,8 @@ test_uninstall_removes_installed_files () {
 	assert_missing "$HOME/.coloritrc" "removes the linked coloritrc"
 	assert_missing "$HOME/.config/shrex" "removes the linked config dirs"
 	assert_missing "$HOME/.local/bin/dictls" "removes the linked executables"
-	assert_missing "$HOME/.vimrc" "removes the linked vimrc"
+	assert_missing "$HOME/.vimrc" "removes the copied vimrc"
+	assert_missing "$HOME/.vim/init.vim" "removes the copied vim configs"
 	assert_empty_file "$(state_file)" "empties the state store"
 }
 
@@ -157,6 +202,8 @@ test_old_layout_links_are_migrated () {
 	ln -s "$repo/dot-zshrc" "$HOME/.zshrc"
 	ln -s "$repo/dot-config/shellcommon" "$HOME/.config/shellcommon"
 	ln -s "$repo/dot-lynxrc" "$HOME/.lynxrc"
+	ln -s "$repo/dot-config/nvim" "$HOME/.config/nvim"
+	ln -s "$repo/dot-config/nvim/init.vim" "$HOME/.vimrc"
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
 	assert_out "Remove old link" "reports the old link removal"
@@ -165,6 +212,23 @@ test_old_layout_links_are_migrated () {
 	assert_missing "$HOME/.config/shellcommon" \
 		"the link of the renamed config dir is removed"
 	assert_missing "$HOME/.lynxrc" "the old broken lynxrc link is removed"
+	assert_missing "$HOME/.config/nvim" \
+		"the old nvim config link is removed, configs are copied now"
+	assert_file "$HOME/.vimrc" \
+		"the old vimrc link is replaced by a copied file"
+}
+
+test_uninstall_keeps_modified_copy () {
+	t_run "$repo/zenmoi" install
+	echo "\" local tweak" >> "$HOME/.vim/colors.vim"
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_out "Skip: keeping modified ~/.vim/colors.vim" \
+		"reports the kept file"
+	assert_grep "$HOME/.vim/colors.vim" 'local tweak' \
+		"keeps the modified copied config"
+	assert_missing "$HOME/.vim/init.vim" \
+		"still removes the unmodified copied configs"
 }
 
 test_failed_install_is_reverted () {

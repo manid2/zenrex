@@ -17,6 +17,8 @@ Layout
   `dot-coloritrc` to `~/.coloritrc` (remaining files are symlinked).
 * `dot-config/` maps to `$XDG_CONFIG_HOME` (default `~/.config`), with the
   shell suites in `shrex` (common), `bashrex` (bash) and `zshrex` (zsh).
+  The `nvim` configs are hand written and installed as copies for the
+  selected editor by `scripts/vimrex.bash`.
 * `dot-local/bin/` maps to `~/.local/bin`.
 * `configs/` holds system level configurations that need root.
 * `scripts/` holds bash utility scripts, named after their tool, e.g.
@@ -34,8 +36,10 @@ Rules
   generated when its tool is installed, e.g. `~/.quiltrc` only when `quilt`
   is available, but the uninstall command always removes it.
 * An interactive install asks for preferences, e.g. the preferred shell
-  next to the login shell; an unattended install applies the defaults,
-  e.g. the preferred shell defaults to the login shell.
+  next to the login shell and the preferred editor (vim, nvim or both);
+  an unattended install applies the defaults, e.g. the login shell and
+  vim. Preferences can be preset with the environment variables
+  `ZENMOI_SHELL`, `ZENMOI_EDITOR` and `ZENMOI_SSH`.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
   `scripts/`. Follow the structure of the generator scripts in `scripts/`
   and share their helpers from `scripts/common.bash`.

@@ -143,4 +143,57 @@ test_gitconfig_uninstall () {
 	assert_grep "$GIT_CONFIG_GLOBAL" 'tweak = yes' "keeps the modified config"
 }
 
+test_vimrex_defaults_to_vim () {
+	t_run bash "$repo/scripts/vimrex.bash" install
+	assert_rc 0 "install without an editor argument exits 0"
+	assert_file "$HOME/.vimrc" "copies init.vim as ~/.vimrc"
+	assert_file "$HOME/.vim/init.vim" "copies the configs to ~/.vim"
+	assert_missing "$HOME/.config/nvim" "does not install the nvim configs"
+}
+
+test_vimrex_install_nvim () {
+	t_run bash "$repo/scripts/vimrex.bash" install nvim
+	assert_rc 0 "install nvim exits 0"
+	assert_file "$HOME/.config/nvim/init.vim" \
+		"copies the configs to ~/.config/nvim"
+	assert_missing "$HOME/.vimrc" "does not install a vimrc"
+}
+
+test_vimrex_install_both () {
+	t_run bash "$repo/scripts/vimrex.bash" install both
+	assert_rc 0 "install both exits 0"
+	assert_file "$HOME/.config/nvim/init.vim" \
+		"copies the configs to ~/.config/nvim"
+	assert_link "$HOME/.vimrc" "links ~/.vimrc to the nvim init.vim"
+	assert_link "$HOME/.vim/colors.vim" \
+		"links the vim configs to the nvim configs"
+}
+
+test_vimrex_uninstall_keeps_modified () {
+	t_run bash "$repo/scripts/vimrex.bash" install
+	echo '" local tweak' >> "$HOME/.vim/colors.vim"
+	t_run bash "$repo/scripts/vimrex.bash" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_grep "$HOME/.vim/colors.vim" 'local tweak' \
+		"keeps the modified copied config"
+	assert_missing "$HOME/.vim/init.vim" "removes the unmodified configs"
+	assert_missing "$HOME/.vimrc" "removes the vimrc"
+}
+
+test_vimrex_replaces_old_config_link () {
+	mkdir -p "$HOME/.config"
+	ln -s "$repo/dot-config/nvim" "$HOME/.config/nvim"
+	t_run bash "$repo/scripts/vimrex.bash" install nvim
+	assert_rc 0 "install exits 0"
+	assert_out "Remove old link" "reports the old link removal"
+	assert_file "$HOME/.config/nvim/init.vim" \
+		"copies the configs instead of writing through the link"
+}
+
+test_vimrex_rejects_an_unknown_editor () {
+	t_run bash "$repo/scripts/vimrex.bash" install emacs
+	assert_rc 1 "install emacs exits 1"
+	assert_out "Usage: vimrex.bash install|uninstall" "prints the usage"
+}
+
 run_tests
