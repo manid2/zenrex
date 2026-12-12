@@ -68,6 +68,7 @@ gen_header () {
 		w '# Root bashrc, contains sym links to logically grouped settings'
 		blank
 		w '# Do nothing in non-interactive session as invoked by scp using sshd'
+		# shellcheck disable=SC2016  # generated content, $- must stay literal
 		w 'case $- in'
 		w '	*i*) ;;'
 		w '	*) return ;;'
@@ -83,6 +84,7 @@ gen_header () {
 		w 'shopt -s checkwinsize'
 		blank
 		w '# Make less more friendly for non-text input files, see lesspipe(1)'
+		# shellcheck disable=SC2016  # generated content, $ must stay literal
 		w '[ -x /usr/bin/lesspipe ] && eval "$(SHELL=/bin/sh lesspipe)"'
 		blank
 		w '# Enable programmable completion features'

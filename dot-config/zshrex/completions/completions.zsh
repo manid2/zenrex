@@ -14,7 +14,7 @@ zstyle ':completion::complete:make:*:targets' call-command true
 # shellcheck disable=2296
 zstyle ':completion:*' list-colors ''
 
-if [ -x /usr/bin/dircolors ]; then
+if [[ -x /usr/bin/dircolors ]]; then
 	zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 	zstyle ':completion:*:*:kill:*:processes' list-colors '=(#b) #([0-9]#)*=0=01;31'
 fi
@@ -32,7 +32,7 @@ zstyle ':completion:*:kill:*' command 'ps -u $USER -o pid,%cpu,tty,cputime,cmd'
 
 # source bash style completion scripts
 for comp_file in ~/.local/share/zsh/user-completions/*.zsh; do
-	if [ -f "$comp_file" ]; then
+	if [[ -f "$comp_file" ]]; then
 		source "$comp_file"
 	fi
 done
@@ -40,7 +40,7 @@ done
 # add zsh style completion scripts to fpath
 # This is required for completion scripts not wrapped in functions.
 # Use '<file>.zsh' file name pattern for these kind of completion scripts.
-fpath+=~/.local/share/zsh/user-completions/
+fpath=("$HOME/.local/share/zsh/user-completions" $fpath)
 
 # keep this after adding user completion scripts
 # enable completion features

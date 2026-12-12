@@ -1,4 +1,4 @@
-# shellcheck disable=SC1090,SC1091,SC2154
+# shellcheck shell=bash disable=SC1090,SC1091,SC2154
 
 # --- aliases ---
 # workspace aliases

@@ -23,7 +23,7 @@ fi
 # override default virtualenv indicator in prompt
 # shellcheck disable=2034
 VIRTUAL_ENV_DISABLE_PROMPT=1
-venv_info=${VIRTUAL_ENV:+$(basename $VIRTUAL_ENV)}
+venv_info=${VIRTUAL_ENV:+$(basename "$VIRTUAL_ENV")}
 
 # Check if terminal supports color prompt
 case "$TERM" in

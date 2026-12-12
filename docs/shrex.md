@@ -10,27 +10,37 @@ featured_image: ""
 toc: true
 ---
 
-## Introduction
+Introduction
+------------
 
-As developers, we spend countless hours in the terminal. What if I told you that with the right shell configuration, you could save approximately **90 minutes every day**? This isn't about memorizing obscure commands—it's about building an intelligent, modular shell environment that works *with* you.
+As developers, we spend countless hours in the terminal. What if I told you
+that with the right shell configuration, you could save approximately
+__90 minutes every day__? This isn't about memorizing obscure commands,
+it's about building an intelligent, modular shell environment that works
+_with_ you.
 
-In this post, I'll share the productivity innovations I've built into my shell configuration over the years, covering **150+ custom commands**, plugins, and automation that have transformed my daily workflow.
+In this post, I'll share the productivity innovations I've built into my
+shell configuration over the years, covering __150+ custom commands__,
+plugins, and automation that have transformed my daily workflow.
 
-## The Problem: Terminal Inefficiency
+The Problem: Terminal Inefficiency
+----------------------------------
 
 Before optimizing my shell environment, I faced these common issues:
 
-- Typing the same long git commands repeatedly
-- Manually calculating relative paths for symlinks
-- Switching between terminal and browser for documentation
-- Losing time to repetitive file navigation
-- Missing intelligent tab completions
+* Typing the same long git commands repeatedly
+* Manually calculating relative paths for symlinks
+* Switching between terminal and browser for documentation
+* Losing time to repetitive file navigation
+* Missing intelligent tab completions
 
 Sound familiar? Let's fix these problems systematically.
 
-## Architecture: Modular Plugin System
+Architecture: Modular Plugin System
+-----------------------------------
 
-The foundation of my shell configuration is a **modular plugin architecture** that works across both Bash and ZSH:
+The foundation of my shell configuration is a __modular plugin
+architecture__ that works across both Bash and ZSH:
 
 ```bash
 ~/.config/
@@ -50,24 +60,26 @@ The foundation of my shell configuration is a **modular plugin architecture** th
 ```
 
 This structure enables:
-- **Easy maintenance**: Each plugin is self-contained
-- **Shell agnostic**: Core functionality works in both Bash and ZSH
-- **Lazy loading**: Plugins load only when needed
-- **Simple additions**: Drop new plugins into the directory
+
+* __Easy maintenance__: Each plugin is self-contained
+* __Shell agnostic__: Core functionality works in both Bash and ZSH
+* __Lazy loading__: Plugins load only when needed
+* __Simple additions__: Drop new plugins into the directory
 
 ### Dynamic Plugin Loading
 
-The magic happens in [`source_plugins()`](dot-config/shrex/common/functions.sh:7):
+The magic happens in
+[`source_plugins()`](dot-config/shrex/common/functions.sh:7):
 
 ```bash
 source_plugins () {
     local shell="$1"
     local pdir="${shell}rcparts"
-    
+
     while IFS= read -r ppath; do
         local pname="$(basename "$ppath")"
         local pfile="$ppath/$pname.plugin.$shell"
-        
+
         if [ -f "$pfile" ]; then
             source "$pfile"
         fi
@@ -75,13 +87,16 @@ source_plugins () {
 }
 ```
 
-This automatically discovers and loads all plugins without manual configuration.
+This automatically discovers and loads all plugins without manual
+configuration.
 
-## Innovation #1: Git Workflow Mastery
+Innovation #1: Git Workflow Mastery
+-----------------------------------
 
 ### The Challenge
 
-Git commands are verbose and repetitive. A typical workflow might look like:
+Git commands are verbose and repetitive. A typical workflow might look
+like:
 
 ```bash
 git add .
@@ -91,7 +106,8 @@ git push origin feature-branch
 
 ### The Solution: 100+ Intelligent Git Aliases
 
-I've created over 100 git aliases that cover 95% of daily operations. Here are the highlights:
+I've created over 100 git aliases that cover 95% of daily operations.
+Here are the highlights:
 
 #### Quick Operations
 
@@ -101,18 +117,21 @@ gpsu               # git push -u origin $(current_branch)
 gsas               # git status
 ```
 
-**Time saved**: 3-5 seconds per command × 50 commands/day = **4 minutes daily**
+__Time saved__: 3-5 seconds per command × 50 commands/day =
+__4 minutes daily__
 
 #### Smart Branch Management
 
-The [`gchd()`](dot-config/shrex/plugins/git/git.plugin.sh:255) function intelligently toggles between related branches:
+The [`gchd()`](dot-config/shrex/plugins/git/git.plugin.sh:255) function
+intelligently toggles between related branches:
 
 ```bash
 gchd    # Toggle feature ↔ feature-debug
         # Or toggle main ↔ dev
 ```
 
-This is perfect for debugging without polluting your feature branch with debug commits.
+This is perfect for debugging without polluting your feature branch with
+debug commits.
 
 #### Branch Cleanup
 
@@ -120,7 +139,8 @@ This is perfect for debugging without polluting your feature branch with debug c
 gbpr    # Prune local branches marked as 'gone' in remotes
 ```
 
-This automatically removes local branches that have been deleted remotely—no more manual cleanup!
+This automatically removes local branches that have been deleted
+remotely, no more manual cleanup!
 
 #### Merge Request Integration
 
@@ -131,7 +151,8 @@ gmr origin 123    # Fetch GitLab MR #123
 gpr origin 456    # Fetch GitHub PR #456
 ```
 
-**Innovation**: These commands create local branches from merge requests, enabling quick code review without leaving the terminal.
+__Innovation__: These commands create local branches from merge requests,
+enabling quick code review without leaving the terminal.
 
 ### Advanced Git Functions
 
@@ -147,6 +168,7 @@ git_prune_local_branches  # Clean up gone branches
 ### Real-World Example
 
 Before optimization:
+
 ```bash
 git add .
 git commit -m "Add user authentication"
@@ -154,14 +176,16 @@ git push -u origin feature/auth
 ```
 
 After optimization:
+
 ```bash
 gacmm "Add user authentication"
 gpsu
 ```
 
-**Result**: 3 commands → 2 commands, ~60% less typing.
+__Result__: 3 commands → 2 commands, ~60% less typing.
 
-## Innovation #2: Relative Symlink Automation
+Innovation #2: Relative Symlink Automation
+------------------------------------------
 
 ### The Problem
 
@@ -177,7 +201,8 @@ ln -s ../../project/bin/script ~/.local/bin/script
 
 ### The Solution: LNR Plugin
 
-The [`lnr.plugin.sh`](dot-config/shrex/plugins/lnr/lnr.plugin.sh) automatically calculates relative paths:
+The [`lnr.plugin.sh`](dot-config/shrex/plugins/lnr/lnr.plugin.sh)
+automatically calculates relative paths:
 
 ```bash
 lnrb script.sh        # Link to ~/.local/bin
@@ -186,7 +211,7 @@ lnrm manpage.1        # Link to man pages
 lnrtsa /path/dir      # Link all files maintaining hierarchy
 ```
 
-**How it works**:
+__How it works__:
 
 ```bash
 lnr () {
@@ -198,7 +223,8 @@ lnr () {
 }
 ```
 
-The magic is in `realpath --relative-to`, which calculates the relative path automatically.
+The magic is in `realpath --relative-to`, which calculates the relative
+path automatically.
 
 ### Use Case: Installing Local Software
 
@@ -210,21 +236,24 @@ lnrbf ~/projects/mytool/bin/mytool
 lnrtsaf ~/projects/mytool/share/man
 ```
 
-**Time saved**: ~5 minutes per manual symlink creation.
+__Time saved__: ~5 minutes per manual symlink creation.
 
-## Innovation #3: Man Pages in Vim
+Innovation #3: Man Pages in Vim
+-------------------------------
 
-### The Problem
+### The Limitations
 
 Traditional man pages are:
-- Hard to navigate
-- Can't copy/paste easily
-- No syntax highlighting
-- Limited search capabilities
+
+* Hard to navigate
+* Can't copy/paste easily
+* No syntax highlighting
+* Limited search capabilities
 
 ### The Solution: VMAN Plugin
 
-The [`vman.plugin.sh`](dot-config/shrex/plugins/vman/vman.plugin.sh) opens man pages in Vim/Neovim:
+The [`vman.plugin.sh`](dot-config/shrex/plugins/vman/vman.plugin.sh)
+opens man pages in Vim/Neovim:
 
 ```bash
 vman bash     # Open in Vim
@@ -232,13 +261,13 @@ nman git      # Open in Neovim
 yman printf   # Open in GUI (Yelp)
 ```
 
-**Benefits**:
+__Benefits__:
 
-1. **Full Vim navigation**: Use `/` for search, marks, jumps
-2. **Syntax highlighting**: Code examples are highlighted
-3. **Copy/paste**: Use Vim registers
-4. **Side-by-side**: Open multiple man pages in splits
-5. **Persistent**: Keep man pages open while working
+1. __Full Vim navigation__: Use `/` for search, marks, jumps
+2. __Syntax highlighting__: Code examples are highlighted
+3. __Copy/paste__: Use Vim registers
+4. __Side-by-side__: Open multiple man pages in splits
+5. __Persistent__: Keep man pages open while working
 
 ### Implementation
 
@@ -265,38 +294,44 @@ compdef nman="man"
 
 This gives `vman` and `nman` the same tab completion as `man`!
 
-## Innovation #4: FZF Dictionary Search
+Innovation #4: FZF Dictionary Search
+------------------------------------
 
 ### The Feature
 
-Press `Alt+[s` to launch an interactive dictionary search with live preview:
+Press `Alt+[s` to launch an interactive dictionary search with live
+preview:
 
 ```bash
 fzf_spell () {
     local cmd="command cat /usr/share/dict/words"
-    
+
     local fzf_opts="--height 40% "
     fzf_opts+="--prompt 'dict> ' --reverse --border "
     fzf_opts+="--preview 'dictls {}' "
-    
+
     eval "$cmd" | FZF_DEFAULT_OPTS="$fzf_opts" $(__fzfcmd) -m "$@" | \
     xargs -d "\n" -I {} echo -n "{} " | xclip -sel clip
 }
 ```
 
-**Features**:
-- Fuzzy search through entire dictionary
-- Live preview with word definitions
-- Multi-select words
-- Auto-copy to clipboard
+__Features__:
 
-**Use case**: Writing documentation, checking spelling, finding synonyms—all without leaving the terminal.
+* Fuzzy search through entire dictionary
+* Live preview with word definitions
+* Multi-select words
+* Auto-copy to clipboard
 
-## Innovation #5: ZSH Advanced Features
+__Use case__: Writing documentation, checking spelling, finding synonyms,
+all without leaving the terminal.
+
+Innovation #5: ZSH Advanced Features
+------------------------------------
 
 ### Smart Options
 
-My [`options.zsh`](dot-config/zshrex/options/options.zsh) enables productivity-focused settings:
+My [`options.zsh`](dot-config/zshrex/options/options.zsh) enables
+productivity-focused settings:
 
 ```bash
 setopt autocd                    # Type directory name to cd
@@ -305,7 +340,9 @@ setopt hist_ignore_space         # Hide sensitive commands
 setopt hist_expire_dups_first    # Smart history management
 ```
 
-**Hidden gem**: `hist_ignore_space` lets you prefix commands with a space to exclude them from history—perfect for commands with passwords or tokens!
+__Hidden gem__: `hist_ignore_space` lets you prefix commands with a space
+to exclude them from history, perfect for commands with passwords or
+tokens!
 
 ```bash
  export API_KEY="secret"    # Won't be saved to history
@@ -313,7 +350,8 @@ setopt hist_expire_dups_first    # Smart history management
 
 ### Intelligent Completions
 
-The [`completions.zsh`](dot-config/zshrex/completions/completions.zsh) provides context-aware tab completion:
+The [`completions.zsh`](dot-config/zshrex/completions/completions.zsh)
+provides context-aware tab completion:
 
 ```bash
 # Menu-based selection
@@ -326,7 +364,8 @@ zstyle ':completion:*:*:vim:*:*files' ignored-patterns '*.o'
 zstyle ':completion::complete:make:*:targets' call-command true
 ```
 
-**Result**: Tab completion that understands context and filters irrelevant options.
+__Result__: Tab completion that understands context and filters irrelevant
+options.
 
 ### Custom Keybindings
 
@@ -339,7 +378,8 @@ Alt+[S          # FZF dictionary search
 
 These Emacs-style keybindings keep your hands on the home row.
 
-## Innovation #6: Enhanced Terminal Experience
+Innovation #6: Enhanced Terminal Experience
+-------------------------------------------
 
 ### Colorized Everything
 
@@ -362,8 +402,8 @@ export LESS_TERMCAP_us=$'\E[1;32m'  # Underline in green
 export LESS_TERMCAP_so=$'\E[01;33m' # Standout in yellow
 ```
 
-**Before**: Black and white man pages  
-**After**: Syntax-highlighted, easy-to-read documentation
+* __Before__: black and white man pages
+* __After__: syntax highlighted, easy to read documentation
 
 ### Smart Date Formatting
 
@@ -378,7 +418,8 @@ dtts3    # 20260504083510123456789 (nanosecond)
 
 Perfect for log files, backups, and timestamped operations.
 
-## Innovation #7: Workspace Management
+Innovation #7: Workspace Management
+-----------------------------------
 
 ### Quick Navigation
 
@@ -402,9 +443,11 @@ grpp    # Get repository path
 grpn    # Get repository name
 ```
 
-**Use case**: Quickly navigate to project root regardless of current directory depth.
+__Use case__: Quickly navigate to project root regardless of current
+directory depth.
 
-## Productivity Metrics
+Productivity Metrics
+--------------------
 
 ### Time Savings Breakdown
 
@@ -414,31 +457,34 @@ grpn    # Get repository name
 | File Navigation | 20+ shortcuts | ~15 minutes |
 | Man Page Viewing | 3 commands | ~10 minutes |
 | Completions | Auto | ~20 minutes |
-| **Total** | **150+** | **~90 minutes** |
+| __Total__ | __150+__ | __~90 minutes__ |
 
 ### Command Usage Statistics
 
 Based on my shell history analysis:
 
-- **Git commands**: 40% of all commands
-- **Navigation**: 25% of all commands
-- **File operations**: 20% of all commands
-- **Other**: 15% of all commands
+* __Git commands__: 40% of all commands
+* __Navigation__: 25% of all commands
+* __File operations__: 20% of all commands
+* __Other__: 15% of all commands
 
-With optimizations, I've reduced typing by approximately **40%** across all categories.
+With optimizations, I've reduced typing by approximately __40%__ across
+all categories.
 
-## Best Practices Implemented
+Best Practices Implemented
+--------------------------
 
 ### 1. Shellcheck Compliance
 
 All scripts pass `shellcheck` validation for:
-- Proper quoting
-- Variable expansion safety
-- POSIX compatibility where needed
+
+* Proper quoting
+* Variable expansion safety
+* POSIX compatibility where needed
 
 ### 2. Modular Organization
 
-```
+```text
 aliases/      # Command shortcuts
 functions/    # Reusable functions
 plugins/      # Feature modules
@@ -460,18 +506,20 @@ fi
 
 ### 4. Performance Optimization
 
-- **Lazy loading**: Plugins load only when needed
-- **Git without locks**: Read-only operations don't block
-- **Efficient history**: Duplicate removal and smart expiration
+* __Lazy loading__: Plugins load only when needed
+* __Git without locks__: Read-only operations don't block
+* __Efficient history__: Duplicate removal and smart expiration
 
 ### 5. Documentation
 
 Every complex function includes:
-- Purpose comment
-- Usage examples
-- Credits/references
 
-## Advanced Techniques Demonstrated
+* Purpose comment
+* Usage examples
+* Credits/references
+
+Advanced Techniques Demonstrated
+--------------------------------
 
 ### 1. Process Substitution
 
@@ -505,7 +553,7 @@ _pre_man () {
     local _cmd="$1"; shift;
     local _msg=''
     local _ret=0
-    
+
     if [ $# -eq 0 ]; then
         _msg=$(man 2>&1)
         _ret=$?
@@ -513,33 +561,37 @@ _pre_man () {
         _msg=$(man -w "$@" 2>&1)
         _ret=$?
     fi
-    
+
     if [ $_ret -ne 0 ]; then
         echo "${_msg/man /$_cmd }"
     fi
-    
+
     return $_ret
 }
 ```
 
 Validates man page existence before opening in Vim.
 
-## Getting Started
+Getting Started
+---------------
 
 ### Installation
 
 1. Clone the zenrex repository:
+
 ```bash
 git clone https://github.com/manid2/zenrex.git ~/.zenrex
 ```
 
-2. Run the installer:
+1. Run the installer:
+
 ```bash
 cd ~/.zenrex
 ./zenmoi install
 ```
 
-3. Reload your shell:
+1. Reload your shell:
+
 ```bash
 source ~/.zshrc  # or ~/.bashrc
 ```
@@ -560,43 +612,55 @@ EOF
 
 The plugin will be automatically loaded on next shell start.
 
-## Future Enhancements
+Future Enhancements
+-------------------
 
 Planned features for the next iteration:
 
-- [ ] Git filter-repo integration for repository cleanup
-- [ ] Hexdump aliases for binary file inspection
-- [ ] Tar operation shortcuts for archive management
-- [ ] Find command helpers with common patterns
-- [ ] Docker workflow aliases
-- [ ] Kubernetes shortcuts for cluster management
+* [ ] Git filter-repo integration for repository cleanup
+* [ ] Hexdump aliases for binary file inspection
+* [ ] Tar operation shortcuts for archive management
+* [ ] Find command helpers with common patterns
+* [ ] Docker workflow aliases
+* [ ] Kubernetes shortcuts for cluster management
 
-## Conclusion
+Conclusion
+----------
 
-Building an optimized shell environment isn't about memorizing commands—it's about creating an intelligent system that adapts to your workflow. Through:
+Building an optimized shell environment isn't about memorizing commands,
+it's about creating an intelligent system that adapts to your workflow.
+Through:
 
-- **150+ productivity commands** saving ~90 minutes daily
-- **Modular plugin architecture** for easy maintenance
-- **Advanced ZSH features** for intelligent completions
-- **Seamless tool integration** (Git, FZF, Vim, Tmux)
-- **Cross-platform compatibility** (Linux, macOS)
+* __150+ productivity commands__ saving ~90 minutes daily
+* __Modular plugin architecture__ for easy maintenance
+* __Advanced ZSH features__ for intelligent completions
+* __Seamless tool integration__ (Git, FZF, Vim, Tmux)
+* __Cross-platform compatibility__ (Linux, macOS)
 
-You can transform your terminal from a basic command interface into a productivity powerhouse.
+You can transform your terminal from a basic command interface into a
+productivity powerhouse.
 
-The key is to start small: pick one area (like git aliases), optimize it, measure the impact, and iterate. Over time, these small improvements compound into significant productivity gains.
+The key is to start small: pick one area (like git aliases), optimize it,
+measure the impact, and iterate. Over time, these small improvements
+compound into significant productivity gains.
 
-## Resources
+Resources
+---------
 
-- **Source Code**: [zenrex repository](https://github.com/manid2/zenrex)
-- **Presentation**: [Shell Productivity Innovations Slides](docs/shell-productivity-innovations.md)
-- **Oh My Zsh**: [ohmyzsh/ohmyzsh](https://github.com/ohmyzsh/ohmyzsh)
-- **FZF**: [junegunn/fzf](https://github.com/junegunn/fzf)
-- **Vim Superman**: [jez/vim-superman](https://github.com/jez/vim-superman)
+* __Source Code__: [zenrex repository](https://github.com/manid2/zenrex)
+* __Presentation__: [Shell Productivity Innovations
+  Slides](docs/shell-productivity-innovations.md)
+* __Oh My Zsh__: [ohmyzsh/ohmyzsh](https://github.com/ohmyzsh/ohmyzsh)
+* __FZF__: [junegunn/fzf](https://github.com/junegunn/fzf)
+* __Vim Superman__: [jez/vim-superman](https://github.com/jez/vim-superman)
 
-## Discussion
+Discussion
+----------
 
-What productivity innovations have you built into your shell? Share your favorite aliases and functions in the comments below!
+What productivity innovations have you built into your shell? Share your
+favorite aliases and functions in the comments below!
 
 ---
 
-*This post is part of my ongoing series on developer productivity. Follow for more insights on tools, workflows, and automation.*
+_This post is part of my ongoing series on developer productivity. Follow
+for more insights on tools, workflows, and automation._

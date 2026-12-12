@@ -14,9 +14,9 @@ enable_plugins() {
 
 	for plugin in "${plugins[@]}"; do
 		for plugin_dir in "${plugin_dirs[@]}"; do
-			[ -d "$plugin_dir" ] || continue
+			[[ -d "$plugin_dir" ]] || continue
 
-			if [ -f "$plugin_dir/$plugin" ]; then
+			if [[ -f "$plugin_dir/$plugin" ]]; then
 				source "$plugin_dir/$plugin"
 				break
 			fi
@@ -25,19 +25,20 @@ enable_plugins() {
 }
 
 enable_command_not_found() {
-	if [ -f /etc/zsh_command_not_found ]; then
+	if [[ -f /etc/zsh_command_not_found ]]; then
 		source /etc/zsh_command_not_found
 		return 0
 	fi
 
-	if [ "$SYS_NAME" = "Darwin" ]; then
+	if [[ "$SYS_NAME" == "Darwin" ]]; then
 		HB_CNF_HANDLER="$(brew --repository)/Library/Homebrew/command-not-found/handler.sh"
-		[ -f "$HB_CNF_HANDLER" ] && source "$HB_CNF_HANDLER"
+		[[ -f "$HB_CNF_HANDLER" ]] && source "$HB_CNF_HANDLER"
 	fi
 }
 
 init_zoxide() {
 	command -v zoxide >/dev/null 2>&1 || return 0
+	# zsh-lint disable=security/eval -- init output of zoxide
 	eval "$(zoxide init zsh)"
 }
 
@@ -46,6 +47,7 @@ init_conda() {
 
 	conda config --set changeps1 False
 	conda config --set auto_activate False
+	# zsh-lint disable=security/eval -- hook output of conda
 	eval "$(conda 'shell.zsh' 'hook')"
 	conda deactivate
 	#conda env config vars set VIRTUAL_ENV=$CONDA_DEFAULT_ENV

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Relative symbolic links
 
 lnr () {

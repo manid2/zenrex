@@ -85,11 +85,13 @@ gen_tmux () {
 	note 'Set new panes to open in current directory'
 	bind_key 'c new-window -c "#{pane_current_path}"'
 	# Produces: bind '"' split-window -c "#{pane_current_path}"
+	# shellcheck disable=SC1003  # the quotes produce the tmux syntax
 	bind_key "'\"' split-window -c \"#{pane_current_path}\""
 	bind_key '% split-window -h -c "#{pane_current_path}"'
 	blank
 
 	note 'Set keybindings'
+	# shellcheck disable=SC1003  # the backslash continues the tmux command
 	bind_key '-T copy-mode-vi y send-keys -X copy-pipe-and-cancel \'
 	w "  'xclip -in -selection clipboard'"
 	blank
@@ -100,6 +102,7 @@ gen_tmux () {
 
 	note 'Initialize TMUX plugin manager'
 	note 'NOTE Keep this line at the very bottom of tmux.conf'
+	# shellcheck disable=SC2088  # the generated tmux config needs the ~
 	run_cmd '~/.tmux/plugins/tpm/tpm'
 }
 

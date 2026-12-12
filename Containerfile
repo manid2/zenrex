@@ -6,10 +6,12 @@
 
 FROM ubuntu:24.04
 
-# git is used by the gitconfig generator tests, ca-certificates by the
-# checkout in CI. bash is part of the base image.
+# git is used by the gitconfig generator tests, zsh by the plugin loader
+# test and ca-certificates by the checkout in CI. bash is part of the base
+# image.
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates git \
+	&& apt-get install -y --no-install-recommends \
+		ca-certificates git zsh \
 	&& rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace

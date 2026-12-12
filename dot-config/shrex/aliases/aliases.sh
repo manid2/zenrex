@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shell common aliases
 
 _set_colors=yes

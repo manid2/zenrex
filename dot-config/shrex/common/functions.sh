@@ -1,3 +1,5 @@
+# shellcheck shell=bash
+# shellcheck disable=SC1090
 find_plugins () {
 	local pdir=~/.config/"$1"/plugins/
 	find "$pdir" -maxdepth 1 -not -path "$pdir" -type d \
@@ -8,6 +10,9 @@ source_plugins () {
 	local shell="$1"
 	local psfx="${shell}"
 	local pdir="${shell}rex"
+	# NOTE: keep the declarations out of the loop and with a value, a
+	# bare 'local name' prints an already set variable in zsh.
+	local ppath="" pname="" pfile=""
 
 	if [ "$shell" = "sh" ]; then
 		pdir="shrex"
@@ -15,9 +20,8 @@ source_plugins () {
 
 	while IFS= read -r ppath;
 	do
-		local pname
 		pname="$(basename "$ppath")"
-		local pfile="$ppath/$pname.plugin.$psfx"
+		pfile="$ppath/$pname.plugin.$psfx"
 
 		if [ -f "$pfile" ]; then
 			source "$pfile"

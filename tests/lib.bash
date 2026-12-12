@@ -5,6 +5,7 @@
 # The tests run the commands unattended i.e. with stdin from /dev/null, so
 # the defaults are applied instead of asking the user questions.
 
+# shellcheck disable=SC2034  # used by the sourcing test scripts
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 TEST_ROOT=""
@@ -167,7 +168,7 @@ run_tests () {
 	local fn
 	for fn in $(declare -F | awk '{ print $3 }' | grep '^test_' | sort); do
 		echo "-- $fn"
-		new_test_env
+		new_test_env ""
 		"$fn"
 		cleanup_test_env
 	done

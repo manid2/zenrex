@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2088  # the descriptions match the tilde shortening
+# of the output messages on purpose
 
 # Tests of the zenmoi installer: install, uninstall and their options.
 
-# shellcheck disable=SC1090,SC1091
+# shellcheck disable=SC1090,SC1091,SC2154  # lib.bash defines repo and helpers
 source "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
 
 state_file () {

@@ -2,7 +2,7 @@
 # zsh prompt file, to be sourced into ~/.zshrc
 
 # Variable to identify the chroot for display in prompt
-if [ -z "${debian_chroot:-}" ] && [ -r /etc/debian_chroot ]; then
+if [[ -z "${debian_chroot:-}" ]] && [[ -r /etc/debian_chroot ]]; then
 	debian_chroot=$(cat /etc/debian_chroot)
 fi
 
@@ -12,7 +12,7 @@ VIRTUAL_ENV_DISABLE_PROMPT=1
 _venv_name() {
         local env_var="$1"
         local env_value="${(P)env_var}"
-        if [ -n "$env_value" ]; then
+        if [[ -n "$env_value" ]]; then
                 echo "($(basename "${env_value}"))$uc_bdl_h"
         fi
 }
@@ -26,7 +26,7 @@ venv_info () {
 	local _val
 	for env_var in "${venv_vars[@]}"; do
 		_val=$(_venv_name "$env_var")
-		if [ -n "$_val" ]; then
+		if [[ -n "$_val" ]]; then
 			echo "$_val"
 			return 0
 		fi
@@ -43,8 +43,8 @@ esac
 # should be on the output of commands, not on the prompt
 force_color_prompt=yes
 
-if [ -n "$force_color_prompt" ]; then
-	if [ -x /usr/bin/tput ] && tput setaf 1 >&/dev/null; then
+if [[ -n "$force_color_prompt" ]]; then
+	if [[ -x /usr/bin/tput ]] && tput setaf 1 >&/dev/null; then
 		# We have color support; assume it's compliant with Ecma-48
 		# (ISO/IEC-6429). (Lack of such support is extremely rare, and such
 		# a case would tend to support setf rather than setaf.)
@@ -58,13 +58,13 @@ _gps1_pre=''
 _gps1_str=''
 _gps1_post=''
 
-if [ "$color_prompt" = yes ]; then
+if [[ "$color_prompt" == yes ]]; then
 	# set color prompt
 	# normal user color and symbol
 	_user_sym='$'
 	_user_color='%F{green}'
 	# root user color and symbol
-	if [ "$EUID" -eq 0 ]; then
+	if [[ "$EUID" -eq 0 ]]; then
 		_user_sym='#'
 		_user_color='%F{magenta}'
 	fi
@@ -118,8 +118,8 @@ precmd () {
 
 	# Print a new line before the prompt, but only if it is not the first
 	# line
-	if [ "$new_line_before_prompt" = yes ]; then
-		if [ -z "$_NEW_LINE_BEFORE_PROMPT" ]; then
+	if [[ "$new_line_before_prompt" == yes ]]; then
+		if [[ -z "$_NEW_LINE_BEFORE_PROMPT" ]]; then
 			_NEW_LINE_BEFORE_PROMPT=1
 		else
 			print ""
@@ -129,10 +129,10 @@ precmd () {
 	PROMPT="$_gps1_pre"
 
 	# add git status prompt
-	if [ "$(command -v __git_ps1)" ]; then
+	if [[ $(command -v __git_ps1) ]]; then
 		_gps1_str="$(__git_ps1 '%s')"
 		_gps1_sha="$(git_short_sha)"
-		if [ -n "${_gps1_str// -}" ]; then
+		if [[ -n "${_gps1_str// -}" ]]; then
 			PROMPT+="$uc_bdl_h("
 			PROMPT+=$'%24<..<$_gps1_str%<<'
 			PROMPT+=" %F{cyan}"

@@ -139,12 +139,12 @@ copy_file () {
 link_file () {
 	local src="$1" dst="$2" resolved
 
-	if [ -L "$dst" ]; then
-		resolved="$(readlink -f "$dst" 2>/dev/null || true)"
-		if [ "$resolved" = "$(readlink -f "$src" 2>/dev/null || true)" ]; then
-			# Already installed with the same target.
-			return 0
-		fi
+	resolved="$(readlink -f "$src" 2>/dev/null || true)"
+	if [ -n "$resolved" ] && \
+		[ "$resolved" = "$(readlink -f "$dst" 2>/dev/null || true)" ]; then
+		# Already installed, dst resolves to the same path as src e.g.
+		# through a link of an enclosing directory.
+		return 0
 	fi
 	if ! prepare_path "$dst"; then
 		return 0
@@ -236,6 +236,12 @@ install_vimrex () {
 		link_file "$nvim_home/init.vim" "$HOME/.vimrc"
 		for src in "$nvim_home"/*; do
 			if [ ! -e "$src" ]; then
+				continue
+			fi
+			if [ "${src##*/}" = "autoload" ]; then
+				# Its contents are linked below, linking the
+				# directory itself would make the vim autoload
+				# paths resolve into the nvim configs.
 				continue
 			fi
 			link_file "$src" "$vim_home/${src##*/}"

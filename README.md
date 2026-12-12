@@ -102,6 +102,28 @@ podman build -f Containerfile -t zenrex-tests .
 podman run --rm zenrex-tests
 ```
 
+### Run the lint checks
+
+The pre-commit hooks run `shellcheck` for bash scripts, `zsh-lint` for zsh
+scripts and `markdownlint` for markdown files. Setup the tools once:
+
+```bash
+# pre-commit hook runner, provides shellcheck
+pip3 install --user pre-commit
+# markdownlint for the markdown files
+npm install
+# zsh-lint for the zsh files
+go install github.com/z-shell/zsh-lint/cmd/zsh-lint@latest
+# install the git hooks
+pre-commit install
+```
+
+Then run the checks on all files:
+
+```bash
+pre-commit run --all-files
+```
+
 License
 -------
 

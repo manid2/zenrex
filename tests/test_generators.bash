@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2088  # the descriptions match the tilde shortening
+# of the output messages on purpose
 
 # Tests of the config generator scripts in scripts/.
 
-# shellcheck disable=SC1090,SC1091
+# shellcheck disable=SC1090,SC1091,SC2154  # lib.bash defines repo and helpers
 source "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
 
 line_no () {
@@ -178,6 +180,41 @@ test_vimrex_uninstall_keeps_modified () {
 		"keeps the modified copied config"
 	assert_missing "$HOME/.vim/init.vim" "removes the unmodified configs"
 	assert_missing "$HOME/.vimrc" "removes the vimrc"
+}
+
+test_vimrex_both_keeps_the_vim_autoload_dir () {
+	# The autoload directory must stay a real directory, linking it to
+	# the nvim autoload would make the vim autoload paths resolve into
+	# the nvim configs and the links of the contents become circular.
+	mkdir -p "$HOME/.vim/autoload"
+	t_run bash "$repo/scripts/vimrex.bash" install both
+	assert_rc 0 "install both exits 0"
+	if [ -L "$HOME/.vim/autoload" ]; then
+		t_fail "~/.vim/autoload stays a real directory"
+	else
+		t_ok "~/.vim/autoload stays a real directory"
+	fi
+	assert_link "$HOME/.vim/autoload/statusline" \
+		"the autoload contents are linked to the nvim configs"
+	assert_file "$HOME/.vim/autoload/statusline/statusline.vim" \
+		"the autoload contents resolve through the link"
+}
+
+test_source_plugins_is_quiet_in_zsh () {
+	if ! command -v zsh > /dev/null 2>&1; then
+		t_ok "zsh is not installed, nothing to test"
+		return 0
+	fi
+	mkdir -p "$HOME/.config"
+	ln -s "$repo/dot-config/shrex" "$HOME/.config/shrex"
+	local out
+	out="$(zsh -c "source '$repo/dot-config/shrex/common/functions.sh'; \
+source_plugins sh" 2>&1)"
+	if [ -z "$out" ]; then
+		t_ok "source_plugins prints nothing in zsh"
+	else
+		t_fail "source_plugins prints nothing in zsh ($out)"
+	fi
 }
 
 test_vimrex_replaces_old_config_link () {

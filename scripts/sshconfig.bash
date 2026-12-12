@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2088  # the generated content keeps the
+# backticks and tildes literal by design
 
 # Generate the ssh client config file (~/.ssh/config) by writing its settings
 # with one command per option so that it is always a real file and never a

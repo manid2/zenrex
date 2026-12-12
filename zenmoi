@@ -23,7 +23,6 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # XDG base directories, see the XDG Base Directory Specification.
 xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}"
-xdg_data="${XDG_DATA_HOME:-$HOME/.local/share}"
 xdg_state="${XDG_STATE_HOME:-$HOME/.local/state}"
 
 state_dir="$xdg_state/zenmoi"
@@ -159,7 +158,8 @@ pref_or_ask () {
 # Usage: backup_file <path>
 backup_file () {
 	local path="$1"
-	local backup="$path.bak.$(date +%Y%m%d%H%M%S)"
+	local backup
+	backup="$path.bak.$(date +%Y%m%d%H%M%S)"
 	mv "$path" "$backup"
 	echo "Backed up $(tilde "$path") to $(tilde "$backup")."
 }

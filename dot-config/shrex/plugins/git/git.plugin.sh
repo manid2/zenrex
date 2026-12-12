@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 #
 # Partial code borrowed from ohmyzsh/plugins/git plugin
 #
@@ -290,8 +291,9 @@ git_tar () {
 
 # git merge back into previous commit
 git_merge_back () {
-	local _c=$1
-	local _m=$(__git_cmd log -1 --format=%B HEAD~$_c)
+	local _c="$1"
+	local _m
+	_m=$(__git_cmd log -1 --format=%B "HEAD~$_c")
 
 	_c=$((_c + 1))
 	__git_cmd reset --soft HEAD~$_c

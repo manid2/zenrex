@@ -45,7 +45,7 @@ install_rpm() {
         tar -tf "${rpm_file}.tgz" | while read -r line; do
             # Standardize path by removing leading dots/slashes
             local clean_path
-            clean_path=$(echo "$line" | sed 's|^[./]*||')
+            clean_path="${line#"${line%%[!./]*}"}"
 
             # Check if file falls into a linkable category
             for dir in bin share lib lib64 man; do

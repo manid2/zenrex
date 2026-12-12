@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # About:
 #
 # view man pages using vim as a pager

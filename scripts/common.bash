@@ -17,6 +17,7 @@
 
 # Exit codes reported to the zenmoi installer.
 EXIT_OK=0
+# shellcheck disable=SC2034  # used by the sourcing generator scripts
 EXIT_ERROR=1
 EXIT_SKIP=2
 
@@ -69,7 +70,8 @@ prompt_yes_no () {
 # Usage: backup_file <file>
 backup_file () {
 	local file="$1"
-	local backup="$file.bak.$(date +%Y%m%d%H%M%S)"
+	local backup
+	backup="$file.bak.$(date +%Y%m%d%H%M%S)"
 	mv "$file" "$backup"
 	echo "Backed up $(tilde "$file") to $(tilde "$backup")."
 }

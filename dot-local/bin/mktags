@@ -5,18 +5,19 @@
 # Taken from:
 # https://github.com/DPDK/dpdk/blob/main/devtools/build-tags.sh
 
-ignore_git="( -name .git -o -name .github ) -prune -o"
-ignore_venv="( -name .venv ) -prune -o"
-ignore_pycache="( -name .pytest_cache -o -name __pycache__ ) -prune -o"
+ignore_git=( "(" -name .git -o -name .github ")" -prune -o )
+ignore_venv=( "(" -name .venv ")" -prune -o )
+ignore_pycache=( "(" -name .pytest_cache -o -name __pycache__ ")" -prune -o )
 
-ignore="$ignore_git $ignore_venv $ignore_pycache"
+ignore=("${ignore_git[@]}" "${ignore_venv[@]}" "${ignore_pycache[@]}")
 
-skip_dirs="( -name docs -o -name build ) -prune -o"
+skip_dirs=( "(" -name docs -o -name build ")" -prune -o )
 
-source_dirs="."
+source_dirs=( "." )
 
 find_sources () {
-	find $source_dirs $ignore $skip_dirs -name "$1" -type f -printf "%P\n"
+	find "${source_dirs[@]}" "${ignore[@]}" "${skip_dirs[@]}" \
+		-name "$1" -type f -printf "%P\n"
 }
 
 c_sources () {
