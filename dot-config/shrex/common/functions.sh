@@ -7,10 +7,10 @@ find_plugins () {
 source_plugins () {
 	local shell="$1"
 	local psfx="${shell}"
-	local pdir="${shell}rcparts"
+	local pdir="${shell}rex"
 
 	if [ "$shell" = "sh" ]; then
-		pdir="shellcommon"
+		pdir="shrex"
 	fi
 
 	while IFS= read -r ppath;

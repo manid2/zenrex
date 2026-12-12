@@ -31,46 +31,46 @@ if ! shopt -oq posix; then
 fi
 
 # source shell common settings
-if [ -f ~/.config/shellcommon/common/common.sh ]; then
-	source ~/.config/shellcommon/common/common.sh
+if [ -f ~/.config/shrex/common/common.sh ]; then
+	source ~/.config/shrex/common/common.sh
 fi
 
 # source bash options
-if [ -f ~/.config/bashrcparts/options/options.bash ]; then
-	source ~/.config/bashrcparts/options/options.bash
+if [ -f ~/.config/bashrex/options/options.bash ]; then
+	source ~/.config/bashrex/options/options.bash
 fi
 
 # source bash keymaps
-if [ -f ~/.config/bashrcparts/keymaps/keymaps.bash ]; then
-	source ~/.config/bashrcparts/keymaps/keymaps.bash
+if [ -f ~/.config/bashrex/keymaps/keymaps.bash ]; then
+	source ~/.config/bashrex/keymaps/keymaps.bash
 fi
 
 # source bash configurations
-if [ -f ~/.config/bashrcparts/configs/configs.bash ]; then
-	source ~/.config/bashrcparts/configs/configs.bash
+if [ -f ~/.config/bashrex/configs/configs.bash ]; then
+	source ~/.config/bashrex/configs/configs.bash
 fi
 
 # source bash completions
-if [ -f ~/.config/bashrcparts/completions/completions.bash ]; then
-	source ~/.config/bashrcparts/completions/completions.bash
+if [ -f ~/.config/bashrex/completions/completions.bash ]; then
+	source ~/.config/bashrex/completions/completions.bash
 fi
 
 # source bash local settings
-if [ -f ~/.config/bashrcparts/local/local.bash ]; then
-	source ~/.config/bashrcparts/local/local.bash
+if [ -f ~/.config/bashrex/local/local.bash ]; then
+	source ~/.config/bashrex/local/local.bash
 fi
 
 # source bash aliases
-if [ -f ~/.config/bashrcparts/aliases/aliases.bash ]; then
-	source ~/.config/bashrcparts/aliases/aliases.bash
+if [ -f ~/.config/bashrex/aliases/aliases.bash ]; then
+	source ~/.config/bashrex/aliases/aliases.bash
 fi
 
 # source bash plugins
-if [ -f ~/.config/bashrcparts/plugins/plugins.bash ]; then
-	source ~/.config/bashrcparts/plugins/plugins.bash
+if [ -f ~/.config/bashrex/plugins/plugins.bash ]; then
+	source ~/.config/bashrex/plugins/plugins.bash
 fi
 
 # source bash prompt
-if [ -f ~/.config/bashrcparts/prompt/prompt.bash ]; then
-	source ~/.config/bashrcparts/prompt/prompt.bash
+if [ -f ~/.config/bashrex/prompt/prompt.bash ]; then
+	source ~/.config/bashrex/prompt/prompt.bash
 fi

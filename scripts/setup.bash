@@ -2,7 +2,7 @@
 
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" \
-	&& pwd)/../dot-config/shellcommon/plugins/lnr/lnr.plugin.sh"
+	&& pwd)/../dot-config/shrex/plugins/lnr/lnr.plugin.sh"
 
 if [ ! -f ~/.local/share/nvim/plugged/vim-plug-setup-done ]; then
 	vim '+PlugInstall' '+qa'

@@ -3,8 +3,8 @@
 # Stop on first error.
 set -e
 
-source dot-config/shellcommon/common/common.sh
-source dot-config/shellcommon/common/colors.sh
+source dot-config/shrex/common/common.sh
+source dot-config/shrex/common/colors.sh
 
 link_msg () {
 	local msg="${GREEN}Linking${RESET} "

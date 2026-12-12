@@ -5,7 +5,7 @@
 # shellcheck disable=SC2154
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" \
-	&& pwd)/../dot-config/shellcommon/common/common.sh"
+	&& pwd)/../dot-config/shrex/common/common.sh"
 
 # install python packages
 if [ "$(command -v pipx)" ]; then

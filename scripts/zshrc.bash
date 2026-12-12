@@ -43,33 +43,33 @@ gen_zshrc () {
 	blank
 
 	source_part 'shell common settings' \
-		'.config/shellcommon/common/common.sh'
+		'.config/shrex/common/common.sh'
 	blank
 
-	source_part 'zsh options' '.config/zshrcparts/options/options.zsh'
+	source_part 'zsh options' '.config/zshrex/options/options.zsh'
 	blank
 
-	source_part 'zsh keymaps' '.config/zshrcparts/keymaps/keymaps.zsh'
+	source_part 'zsh keymaps' '.config/zshrex/keymaps/keymaps.zsh'
 	blank
 
 	source_part 'zsh configurations' \
-		'.config/zshrcparts/configs/configs.zsh'
+		'.config/zshrex/configs/configs.zsh'
 	blank
 
 	source_part 'zsh completions' \
-		'.config/zshrcparts/completions/completions.zsh'
+		'.config/zshrex/completions/completions.zsh'
 	blank
 
-	source_part 'zsh local settings' '.config/zshrcparts/local/local.zsh'
+	source_part 'zsh local settings' '.config/zshrex/local/local.zsh'
 	blank
 
-	source_part 'zsh aliases' '.config/zshrcparts/aliases/aliases.zsh'
+	source_part 'zsh aliases' '.config/zshrex/aliases/aliases.zsh'
 	blank
 
-	source_part 'zsh prompt' '.config/zshrcparts/prompt/prompt.zsh'
+	source_part 'zsh prompt' '.config/zshrex/prompt/prompt.zsh'
 	blank
 
-	source_part 'zsh plugins' '.config/zshrcparts/plugins/plugins.zsh'
+	source_part 'zsh plugins' '.config/zshrex/plugins/plugins.zsh'
 }
 
 main () {

@@ -34,7 +34,7 @@ The foundation of my shell configuration is a **modular plugin architecture** th
 
 ```bash
 ~/.config/
-├── shellcommon/          # Shared between shells
+├── shrex/          # Shared between shells
 │   ├── aliases/
 │   ├── plugins/
 │   │   ├── git/
@@ -42,7 +42,7 @@ The foundation of my shell configuration is a **modular plugin architecture** th
 │   │   ├── my/
 │   │   └── vman/
 │   └── common/
-└── zshrcparts/           # ZSH-specific
+└── zshrex/           # ZSH-specific
     ├── completions/
     ├── keymaps/
     ├── options/
@@ -57,7 +57,7 @@ This structure enables:
 
 ### Dynamic Plugin Loading
 
-The magic happens in [`source_plugins()`](dot-config/shellcommon/common/functions.sh:7):
+The magic happens in [`source_plugins()`](dot-config/shrex/common/functions.sh:7):
 
 ```bash
 source_plugins () {
@@ -105,7 +105,7 @@ gsas               # git status
 
 #### Smart Branch Management
 
-The [`gchd()`](dot-config/shellcommon/plugins/git/git.plugin.sh:255) function intelligently toggles between related branches:
+The [`gchd()`](dot-config/shrex/plugins/git/git.plugin.sh:255) function intelligently toggles between related branches:
 
 ```bash
 gchd    # Toggle feature ↔ feature-debug
@@ -177,7 +177,7 @@ ln -s ../../project/bin/script ~/.local/bin/script
 
 ### The Solution: LNR Plugin
 
-The [`lnr.plugin.sh`](dot-config/shellcommon/plugins/lnr/lnr.plugin.sh) automatically calculates relative paths:
+The [`lnr.plugin.sh`](dot-config/shrex/plugins/lnr/lnr.plugin.sh) automatically calculates relative paths:
 
 ```bash
 lnrb script.sh        # Link to ~/.local/bin
@@ -224,7 +224,7 @@ Traditional man pages are:
 
 ### The Solution: VMAN Plugin
 
-The [`vman.plugin.sh`](dot-config/shellcommon/plugins/vman/vman.plugin.sh) opens man pages in Vim/Neovim:
+The [`vman.plugin.sh`](dot-config/shrex/plugins/vman/vman.plugin.sh) opens man pages in Vim/Neovim:
 
 ```bash
 vman bash     # Open in Vim
@@ -296,7 +296,7 @@ fzf_spell () {
 
 ### Smart Options
 
-My [`options.zsh`](dot-config/zshrcparts/options/options.zsh) enables productivity-focused settings:
+My [`options.zsh`](dot-config/zshrex/options/options.zsh) enables productivity-focused settings:
 
 ```bash
 setopt autocd                    # Type directory name to cd
@@ -313,7 +313,7 @@ setopt hist_expire_dups_first    # Smart history management
 
 ### Intelligent Completions
 
-The [`completions.zsh`](dot-config/zshrcparts/completions/completions.zsh) provides context-aware tab completion:
+The [`completions.zsh`](dot-config/zshrex/completions/completions.zsh) provides context-aware tab completion:
 
 ```bash
 # Menu-based selection
@@ -546,11 +546,11 @@ source ~/.zshrc  # or ~/.bashrc
 
 ### Customization
 
-Add your own plugins to `~/.config/shellcommon/plugins/`:
+Add your own plugins to `~/.config/shrex/plugins/`:
 
 ```bash
-mkdir -p ~/.config/shellcommon/plugins/myplugin
-cat > ~/.config/shellcommon/plugins/myplugin/myplugin.plugin.sh << 'EOF'
+mkdir -p ~/.config/shrex/plugins/myplugin
+cat > ~/.config/shrex/plugins/myplugin/myplugin.plugin.sh << 'EOF'
 # My custom plugin
 my_function () {
     echo "Hello from my plugin!"

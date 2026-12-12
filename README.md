@@ -212,7 +212,7 @@ are later sourced into main shell configuration scripts.
 ```bash
 $ tree -L 3 --charset ascii
 |-- dot-config
-|   `-- zshrcparts
+|   `-- zshrex
 |       |-- aliases
 |       |-- completions
 |       |-- keymaps
