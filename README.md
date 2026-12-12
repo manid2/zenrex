@@ -29,18 +29,21 @@ Why you will like it:
 Install
 -------
 
-Installing means just creating the relative symbolic links to right locations
-in `$HOME` or `$XDG_CONFIG_HOME` for the system software to use the
-configuration and run command scripts i.e. `~/.bashrc`, `~/.zshrc`,
-`~/.vimrc`.
+Installing means creating the relative symbolic links to right locations in
+`$HOME` or `$XDG_CONFIG_HOME` for the system software to use the
+configuration and run command scripts i.e. `~/.bashrc`, `~/.vimrc`.
+
+Home configurations such as `~/.gitconfig`, `~/.zshrc` and `~/.tmux.conf`
+are generated as real files by the scripts in `scripts/` so that they stay
+machine specific while their settings remain under version control.
 
 For this just run `./install` in `zenrex` repository root directory.
 
 Uninstall
 ---------
 
-Uninstalling means just removing the relative symbolic links from the
-installed locations.
+Uninstalling means removing the relative symbolic links from the installed
+locations and the generated configuration files when they are not modified.
 
 For this just run `./uninstall` in `zenrex` repository root directory.
 
@@ -215,7 +218,9 @@ $ tree -L 3 --charset ascii
 |       |-- keymaps
 |       |-- plugins
 |       `-- prompt
-|-- dot-zshrc
+`-- scripts
+    |-- common.bash
+    `-- zshrc.bash
 ```
 
 ### Vim scripts file layout

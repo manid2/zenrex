@@ -27,8 +27,8 @@ Rules
   machine, never symlinks. To change a configuration, edit its generator
   script; do not hand edit files in `$HOME`.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
-  `scripts/`. Follow the structure of `scripts/gitconfig.bash` for new
-  generator scripts.
+  `scripts/`. Follow the structure of the generator scripts in `scripts/`
+  and share their helpers from `scripts/common.bash`.
 * Shell scripts must pass `shellcheck` and markdown files must pass
   `markdownlint`. Run `pre-commit run --all-files` (or `npm run lint`) before
   committing; fix all findings.
