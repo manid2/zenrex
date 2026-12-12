@@ -14,7 +14,7 @@ Layout
   installed file in its state store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`.
 * `dot-*` prefixed files at the root map to `$HOME` dotfiles, e.g.
-  `dot-bashrc` to `~/.bashrc` (remaining files are symlinked).
+  `dot-coloritrc` to `~/.coloritrc` (remaining files are symlinked).
 * `dot-config/` maps to `$XDG_CONFIG_HOME` (default `~/.config`), with the
   shell suites in `shrex` (common), `bashrex` (bash) and `zshrex` (zsh).
 * `dot-local/bin/` maps to `~/.local/bin`.

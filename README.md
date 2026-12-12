@@ -31,14 +31,14 @@ Install
 
 Installing means creating the relative symbolic links to right locations in
 `$HOME` or `$XDG_CONFIG_HOME` for the system software to use the
-configuration and run command scripts i.e. `~/.bashrc`, `~/.vimrc`.
+configuration and run command scripts i.e. `~/.coloritrc`, `~/.vimrc`.
 
-Home configurations such as `~/.gitconfig`, `~/.zshrc` and `~/.tmux.conf`
-are generated as real files by the scripts in `scripts/` so that they stay
-machine specific while their settings remain under version control. A config
-is only generated when its tool is installed, e.g. `~/.quiltrc` only when
-`quilt` is available, and settings of optional tools are skipped when they
-are missing, e.g. the git-delta pager.
+Home configurations such as `~/.gitconfig`, `~/.bashrc`, `~/.zshrc` and
+`~/.tmux.conf` are generated as real files by the scripts in `scripts/` so
+that they stay machine specific while their settings remain under version
+control. A config is only generated when its tool is installed, e.g.
+`~/.quiltrc` only when `quilt` is available, and settings of optional tools
+are skipped when they are missing, e.g. the git-delta pager.
 
 `zenmoi` tracks every installed file in its state store at
 `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`, following the XDG Base
@@ -228,7 +228,7 @@ $ tree -L 3 --charset ascii
 |       `-- prompt
 `-- scripts
     |-- common.bash
-    `-- zshrc.bash
+    `-- shellrc.bash
 ```
 
 ### Vim scripts file layout

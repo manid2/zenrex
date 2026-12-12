@@ -104,15 +104,18 @@ state_has () {
 		awk -F '\t' -v t="$1" '$2 == t { found = 1 } END { exit !found }'
 }
 
-# Add a record to the state.
-# Usage: state_add <type> <target> [<script>]
+# Add a record to the state. Any field after the target, e.g. the generator
+# script and its arguments, is stored tab separated.
+# Usage: state_add <type> <target> [<field>...]
 state_add () {
-	local type="$1" target="$2" script="${3:-}"
-	if [ -n "$script" ]; then
-		state_data+="$type"$'\t'"$target"$'\t'"$script"$'\n'
-	else
-		state_data+="$type"$'\t'"$target"$'\n'
+	local type="$1" target="$2"
+	shift 2
+	state_data+="$type"$'\t'"$target"
+	if [ $# -gt 0 ]; then
+		local IFS=$'\t'
+		state_data+=$'\t'"$*"
 	fi
+	state_data+=$'\n'
 }
 
 # Write the state records to the state file.
@@ -133,15 +136,17 @@ reverse_lines () {
 revert_run () {
 	trap - ERR
 	echo "ERROR: command failed, reverting the changes of this run."
-	local type target script
-	while IFS=$'\t' read -r type target script; do
-		case "$type" in
+	local f script args
+	while IFS=$'\t' read -r -a f; do
+		case "${f[0]}" in
 		link)
-			echo "Reverted link $(tilde "$target")."
-			rm -f "$target"
+			echo "Reverted link $(tilde "${f[1]}")."
+			rm -f "${f[1]}"
 			;;
 		gen)
-			bash "$repo/scripts/$script" uninstall || true
+			script="${f[2]}"
+			args=("${f[@]:3}")
+			bash "$repo/scripts/$script" uninstall "${args[@]}" || true
 			;;
 		esac
 	done < <(reverse_lines < "$run_file")
@@ -220,9 +225,11 @@ link_item () {
 
 # Run a config generator script and record the generated file in the
 # state. Skips e.g. when the tool is not installed or the config exists.
-# Usage: gen_item <script> <target>
+# Usage: gen_item <script> <target> [<script args>...]
 gen_item () {
 	local script="$1" target="$2" ret=0 recorded=0
+	shift 2
+	local args=("$@")
 
 	if state_has "$target"; then
 		if [ -e "$target" ] || [ -L "$target" ]; then
@@ -233,14 +240,18 @@ gen_item () {
 		recorded=1
 	fi
 
-	bash "$repo/scripts/$script" install || ret=$?
+	bash "$repo/scripts/$script" install "${args[@]}" || ret=$?
 	case "$ret" in
 	0)
 		if [ "$recorded" -eq 0 ]; then
-			state_add gen "$target" "$script"
+			state_add gen "$target" "$script" "${args[@]}"
 		fi
-		printf 'gen\t%s\t%s\n' "$target" "$script" >> "$run_file"
-		log_action "install gen $(tilde "$target") $script"
+		printf 'gen\t%s\t%s' "$target" "$script" >> "$run_file"
+		if [ "${#args[@]}" -gt 0 ]; then
+			printf '\t%s' "${args[@]}" >> "$run_file"
+		fi
+		printf '\n' >> "$run_file"
+		log_action "install gen $(tilde "$target") $script ${args[*]}"
 		;;
 	2)
 		# Skipped by the generator, do not record it in the state.
@@ -276,7 +287,7 @@ migrate_old_layout () {
 
 	# Config files replaced by generator scripts, their links are broken
 	# since the repo files were removed.
-	for old in lynxrc quiltrc ripgreprc tmux.conf zshrc ssh/config; do
+	for old in lynxrc quiltrc ripgreprc bashrc tmux.conf zshrc ssh/config; do
 		link="$HOME/.$old"
 		if [ -L "$link" ] && { is_our_link "$link" || [ ! -e "$link" ]; }; then
 			echo "Remove old link $(tilde "$link")."
@@ -368,7 +379,8 @@ install_generated () {
 	gen_item quiltrc.bash "$HOME/.quiltrc"
 	gen_item ripgreprc.bash "$HOME/.ripgreprc"
 	gen_item tmux.bash "$HOME/.tmux.conf"
-	gen_item zshrc.bash "$HOME/.zshrc"
+	gen_item shellrc.bash "$HOME/.bashrc" bash
+	gen_item shellrc.bash "$HOME/.zshrc" zsh
 	# The ssh config is a placeholder template, generate it only when
 	# needed and adapt it before use.
 	#gen_item sshconfig.bash "$HOME/.ssh/config"
@@ -396,9 +408,11 @@ cmd_uninstall () {
 	# Remove in reverse order of the install. Only the files recorded in
 	# the state are removed and generator scripts keep configs that were
 	# modified after generation.
-	local kept="" type target script ret
-	while IFS=$'\t' read -r type target script; do
-		case "$type" in
+	local kept="" line f target script args ret
+	while IFS=$'\t' read -r line; do
+		IFS=$'\t' read -r -a f <<< "$line"
+		target="${f[1]}"
+		case "${f[0]}" in
 		link)
 			if [ -L "$target" ]; then
 				echo "Removed $(tilde "$target")."
@@ -409,11 +423,13 @@ cmd_uninstall () {
 			fi
 			;;
 		gen)
+			script="${f[2]}"
+			args=("${f[@]:3}")
 			ret=0
-			bash "$repo/scripts/$script" uninstall || ret=$?
+			bash "$repo/scripts/$script" uninstall "${args[@]}" || ret=$?
 			if [ "$ret" -ne 0 ] && [ "$ret" -ne 2 ]; then
 				# Keep the record on unexpected errors to retry later.
-				kept+="${type}"$'\t'"${target}"$'\t'"${script}"$'\n'
+				kept+="$line"$'\n'
 			else
 				log_action "uninstall gen $(tilde "$target") $script"
 			fi

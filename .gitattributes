@@ -1,5 +1,4 @@
 # help github linguist to detect language and highlight syntax
-dot-bashrc linguist-language=bash
 dot-coloritrc linguist-language=m4
 dot-config/mutt/* linguist-language=sh
 dot-config/tig/* linguist-language=sh
