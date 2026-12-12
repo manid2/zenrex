@@ -32,7 +32,7 @@ install_home () {
 		fi
 	done < <( \
 		find "$PWD" -maxdepth 1 \
-		\( -name "dot-*rc" -o -name "dot-gitconfig" \
+		\( -name "dot-*rc" \
 		-o -name "dot-tmux.conf" \
 		\) -type f -printf "%p\n" | \
 		sort
@@ -147,8 +147,16 @@ install_sshconfig () {
 	fi
 }
 
+gen_gitconfig () {
+	if ! bash "$PWD/scripts/gen-gitconfig.bash"; then
+		echo "WARN: Skipped generating ~/.gitconfig,"
+		echo "      run scripts/gen-gitconfig.bash manually."
+	fi
+}
+
 install_home
 install_local_bin
 install_config
 link_vimrc
+gen_gitconfig
 #install_sshconfig

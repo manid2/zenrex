@@ -31,7 +31,7 @@ uninstall_home () {
 		unlink "$pkg"
 	done < <( \
 		find "$HOME" -maxdepth 1 \
-		\( -name "\.*rc" -o -name "\.gitconfig" \
+		\( -name "\.*rc" \
 		-o -name "\.tmux.conf" \
 		\) -type l -printf "%p\n" | \
 		sort

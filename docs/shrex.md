@@ -12,8 +12,6 @@ toc: true
 
 ## Introduction
 
-TODO Use script to generate gitconfig in ~/.gitconfig never symlink
-
 As developers, we spend countless hours in the terminal. What if I told you that with the right shell configuration, you could save approximately **90 minutes every day**? This isn't about memorizing obscure commands—it's about building an intelligent, modular shell environment that works *with* you.
 
 In this post, I'll share the productivity innovations I've built into my shell configuration over the years, covering **150+ custom commands**, plugins, and automation that have transformed my daily workflow.
