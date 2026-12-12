@@ -1,0 +1,16 @@
+# Test suite CI, builds the test container with podman and runs the same
+# tests as locally with: podman compose run --rm tests
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Build the test container
+        run: podman build -f Containerfile -t zenrex-tests .
+      - name: Run tests
+        run: podman run --rm zenrex-tests

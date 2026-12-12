@@ -1,0 +1,4 @@
+# Keep the test container image small, the compose file mounts the source.
+.git
+node_modules
+tags

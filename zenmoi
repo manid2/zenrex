@@ -143,6 +143,11 @@ log_action () {
 state_load () {
 	if [ -f "$state_file" ]; then
 		state_data="$(cat "$state_file")"
+		# The command substitution strips the trailing newline, add it
+		# back so that appended records start on a new line.
+		if [ -n "$state_data" ]; then
+			state_data+=$'\n'
+		fi
 	fi
 }
 
@@ -183,6 +188,12 @@ reverse_lines () {
 # Revert the actions of this run, called on unexpected errors. The state
 # file is not touched so it keeps the records of the previous state.
 revert_run () {
+	# The ERR trap also fires within command substitutions when a command
+	# fails there, e.g. 'realpath --relative-to' is not supported on macOS.
+	# Ignore those, the caller handles the failure of the substitution.
+	if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+		return 0
+	fi
 	trap - ERR
 	echo "ERROR: command failed, reverting the changes of this run."
 	local f script args
@@ -370,15 +381,14 @@ install_local_bin () {
 
 # Symlink the config directories into the XDG config directory.
 install_config () {
-	local src name
+	local src
 	mkdir -pv "$xdg_config"
 	for src in "$repo"/dot-config/*/; do
 		if [ ! -d "$src" ]; then
 			continue
 		fi
-		name="${src##*/}"
-		name="${name%/}"
-		link_item "${src%/}" "$xdg_config/$name"
+		src="${src%/}"
+		link_item "$src" "$xdg_config/${src##*/}"
 	done
 }
 

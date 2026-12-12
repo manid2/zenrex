@@ -55,6 +55,10 @@ After changes, run:
 ```bash
 pre-commit run --all-files
 bash -n zenmoi scripts/*.bash
+bash tests/run.bash
 ```
+
+The tests can also run in the ubuntu test container with
+`podman compose run --rm tests`, the CI uses the same `Containerfile`.
 
 Never push commits without the user verifying the changes locally first.

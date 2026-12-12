@@ -61,6 +61,34 @@ not modified after generation.
 
 For this just run `./zenmoi uninstall` in `zenrex` repository root directory.
 
+Tests
+-----
+
+The zenmoi installer and the config generator scripts are tested with the
+test runner, from the repository root directory run:
+
+```bash
+bash tests/run.bash
+```
+
+### Run tests in a container
+
+Build the ubuntu test container with podman and run the tests in it:
+
+```bash
+podman build -f Containerfile -t zenrex-tests .
+podman run --rm zenrex-tests
+```
+
+Or use podman compose to setup, build and run the tests:
+
+```bash
+podman compose run --rm tests
+```
+
+The GitHub Actions CI workflow in `.github/workflows/ci.yml` uses the same
+podman commands and the `Containerfile` on every push and pull request.
+
 Why do we need this repository?
 -------------------------------
 
