@@ -25,7 +25,14 @@ tmp=""
 
 # Print a path with $HOME shortened to '~'.
 tilde () {
-	echo "${1/#$HOME/~}"
+	case "$1" in
+	"$HOME"/*)
+		echo "~${1#"$HOME"}"
+		;;
+	*)
+		echo "$1"
+		;;
+	esac
 }
 
 # Prompt the user with a yes/no question.
