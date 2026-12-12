@@ -2,7 +2,7 @@
 #
 # Install system packages must be run as root
 
-if [ $(id -u) -ne 0 ]; then
+if [ "$(id -u)" -ne 0 ]; then
 	echo "Must be run as root user to install packages"
 	exit 1
 fi

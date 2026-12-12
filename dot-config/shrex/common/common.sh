@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2034,SC2059
+# shellcheck shell=bash disable=SC2034,SC2059,SC1090,SC1091
 
 SYS_NAME=$(uname -s)
 SYS_PREFIX=/usr
@@ -78,36 +78,36 @@ export PATH=$GOPATH/bin:$PATH
 CONDA_DIR="$msp/conda"
 
 # source shell common unicode characters
-if [ -f ~/.config/shellcommon/common/unicode-chars.sh ]; then
-	source ~/.config/shellcommon/common/unicode-chars.sh
+if [ -f ~/.config/shrex/common/unicode-chars.sh ]; then
+	source ~/.config/shrex/common/unicode-chars.sh
 fi
 
 # source shell common colors
-if [ -f ~/.config/shellcommon/common/colors.sh ]; then
-	source ~/.config/shellcommon/common/colors.sh
+if [ -f ~/.config/shrex/common/colors.sh ]; then
+	source ~/.config/shrex/common/colors.sh
 fi
 
 # source shell common functions
-if [ -f ~/.config/shellcommon/common/functions.sh ]; then
-	source ~/.config/shellcommon/common/functions.sh
+if [ -f ~/.config/shrex/common/functions.sh ]; then
+	source ~/.config/shrex/common/functions.sh
 fi
 
 # source shell common aliases
-if [ -f ~/.config/shellcommon/aliases/aliases.sh ]; then
-	source ~/.config/shellcommon/aliases/aliases.sh
+if [ -f ~/.config/shrex/aliases/aliases.sh ]; then
+	source ~/.config/shrex/aliases/aliases.sh
 fi
 
 # source shell common local settings
-if [ -f ~/.config/shellcommon/local/local.sh ]; then
-	source ~/.config/shellcommon/local/local.sh
+if [ -f ~/.config/shrex/local/local.sh ]; then
+	source ~/.config/shrex/local/local.sh
 fi
 
 # source shell common plugins
-if [ -f ~/.config/shellcommon/plugins/plugins.sh ]; then
-	source ~/.config/shellcommon/plugins/plugins.sh
+if [ -f ~/.config/shrex/plugins/plugins.sh ]; then
+	source ~/.config/shrex/plugins/plugins.sh
 fi
 
 # source shell common prompt
-if [ -f ~/.config/shellcommon/prompt/prompt.sh ]; then
-	source ~/.config/shellcommon/prompt/prompt.sh
+if [ -f ~/.config/shrex/prompt/prompt.sh ]; then
+	source ~/.config/shrex/prompt/prompt.sh
 fi

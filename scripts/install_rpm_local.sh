@@ -29,8 +29,10 @@ install_rpm() {
         exit 1
     fi
 
-    local pkg_name=$(rpm -qp --queryformat '%{NAME}' "$rpm_file" 2>/dev/null || basename "$rpm_file" .rpm)
-    local pkg_dir="$(pwd)/$pkg_name"
+    local pkg_name
+    pkg_name=$(rpm -qp --queryformat '%{NAME}' "$rpm_file" 2>/dev/null || basename "$rpm_file" .rpm)
+    local pkg_dir
+    pkg_dir="$(pwd)/$pkg_name"
 
     if [ "$DRY_RUN" = true ]; then
         echo "--- DRY RUN: INSTALLATION ---"
@@ -42,7 +44,8 @@ install_rpm() {
         rpm2archive "$rpm_file"
         tar -tf "${rpm_file}.tgz" | while read -r line; do
             # Standardize path by removing leading dots/slashes
-            local clean_path=$(echo "$line" | sed 's|^[./]*||')
+            local clean_path
+            clean_path=$(echo "$line" | sed 's|^[./]*||')
 
             # Check if file falls into a linkable category
             for dir in bin share lib lib64 man; do
@@ -76,7 +79,8 @@ install_rpm() {
 
 uninstall_rpm() {
     local pkg_name=$1
-    local pkg_dir="$(pwd)/$pkg_name"
+    local pkg_dir
+    pkg_dir="$(pwd)/$pkg_name"
 
     if [ "$DRY_RUN" = true ]; then
         echo "--- DRY RUN: UNINSTALL ---"

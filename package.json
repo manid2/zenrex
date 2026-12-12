@@ -4,7 +4,7 @@
   "description": "Named after the T-Rex, zenrex is the apex predator of terminals - an extreme fast development environment: shrex shell suite, vimrex editor suite.",
   "scripts": {
     "m-links-check": "linkinator --config '.linkinator.config.json' 'README.md'",
-    "m-lint": "markdownlint --config '.markdownlint.json' 'README.md'",
+    "m-lint": "markdownlint --config '.markdownlint.json' 'README.md' 'AGENTS.md' 'docs/'",
     "lint": "npm run m-lint",
     "test": "npm run lint && npm run m-links-check"
   },

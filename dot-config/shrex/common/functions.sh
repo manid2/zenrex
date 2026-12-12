@@ -7,15 +7,16 @@ find_plugins () {
 source_plugins () {
 	local shell="$1"
 	local psfx="${shell}"
-	local pdir="${shell}rcparts"
+	local pdir="${shell}rex"
 
 	if [ "$shell" = "sh" ]; then
-		pdir="shellcommon"
+		pdir="shrex"
 	fi
 
 	while IFS= read -r ppath;
 	do
-		local pname="$(basename "$ppath")"
+		local pname
+		pname="$(basename "$ppath")"
 		local pfile="$ppath/$pname.plugin.$psfx"
 
 		if [ -f "$pfile" ]; then
