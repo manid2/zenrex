@@ -1,5 +1,5 @@
 ---
-title: "TermRex: Advanced CLI Tools, ZSH & Custom Plugins"
+title: "SHREX: Advanced CLI Tools, ZSH & Custom Plugins"
 date: 2026-05-04T08:35:10+05:30
 draft: false
 tags: ["shell", "zsh", "bash", "productivity", "cli", "git", "automation", "dotfiles"]
@@ -530,14 +530,14 @@ Validates man page existence before opening in Vim.
 
 ### Installation
 
-1. Clone the dotfiles repository:
+1. Clone the zenrex repository:
 ```bash
-git clone https://github.com/manid2/dotfiles.git ~/.dotfiles
+git clone https://github.com/manid2/zenrex.git ~/.zenrex
 ```
 
 2. Run the installer:
 ```bash
-cd ~/.dotfiles
+cd ~/.zenrex
 ./install
 ```
 
@@ -589,7 +589,7 @@ The key is to start small: pick one area (like git aliases), optimize it, measur
 
 ## Resources
 
-- **Source Code**: [dotfiles repository](https://github.com/manid2/dotfiles)
+- **Source Code**: [zenrex repository](https://github.com/manid2/zenrex)
 - **Presentation**: [Shell Productivity Innovations Slides](docs/shell-productivity-innovations.md)
 - **Oh My Zsh**: [ohmyzsh/ohmyzsh](https://github.com/ohmyzsh/ohmyzsh)
 - **FZF**: [junegunn/fzf](https://github.com/junegunn/fzf)

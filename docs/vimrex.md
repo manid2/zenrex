@@ -255,7 +255,7 @@
 
 #### 1. **Scalability**
 - Zero licensing costs
-- Portable configuration (dotfiles repository)
+- Portable configuration (zenrex repository)
 - Easy onboarding for new developers
 - Works on any platform (Linux, macOS, Windows)
 
@@ -310,5 +310,5 @@
 
 *Document prepared for Technical Leadership Review*
 *Project: VIMREX (Vim Intelligent Modern Rapid Enterprise eXperience)*
-*Configuration Repository: [dotfiles](https://github.com/manid2/dotfiles)*
+*Configuration Repository: [zenrex](https://github.com/manid2/zenrex)*
 *Last Updated: 2026-05-04*
