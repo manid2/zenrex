@@ -33,6 +33,9 @@ Rules
   with exit codes 0 (done), 1 (error) and 2 (skipped). A config is only
   generated when its tool is installed, e.g. `~/.quiltrc` only when `quilt`
   is available, but the uninstall command always removes it.
+* An interactive install asks for preferences, e.g. the preferred shell
+  next to the login shell; an unattended install applies the defaults,
+  e.g. the preferred shell defaults to the login shell.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
   `scripts/`. Follow the structure of the generator scripts in `scripts/`
   and share their helpers from `scripts/common.bash`.

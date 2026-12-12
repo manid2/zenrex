@@ -74,6 +74,55 @@ prompt_yes_no () {
 	done
 }
 
+# Print the login shell of the user, bash when unknown.
+login_shell () {
+	local shell
+	shell="$(basename "${SHELL:-/bin/bash}")"
+	case "$shell" in
+	bash | zsh)
+		echo "$shell"
+		;;
+	*)
+		echo "bash"
+		;;
+	esac
+}
+
+# Ask a preference question in an interactive install and print the
+# answer. An unattended install i.e. not interactive, applies the default
+# without asking.
+# Usage: ask_pref <prompt> <default> <answer> [<answer>...]
+ask_pref () {
+	local prompt="$1" default="$2"
+	shift 2
+	local valid="$*" reply
+
+	if [ ! -t 0 ]; then
+		# Unattended install, apply the default.
+		echo "$default"
+		return 0
+	fi
+	while true; do
+		if ! read -r -p "$prompt (default: $default): " reply; then
+			echo "$default"
+			return 0
+		fi
+		if [ -z "$reply" ]; then
+			echo "$default"
+			return 0
+		fi
+		case " $valid " in
+		*" $reply "*)
+			echo "$reply"
+			return 0
+			;;
+		*)
+			echo "Please answer one of: $valid."
+			;;
+		esac
+	done
+}
+
 # Back up an existing file or directory with a timestamp suffix.
 # Usage: backup_file <path>
 backup_file () {
@@ -372,18 +421,39 @@ link_vimrc () {
 	done
 }
 
-# Generate the config files with the scripts in scripts/.
+# Generate the config files with the scripts in scripts/. Preference
+# questions are asked in an interactive install, an unattended install
+# applies the defaults, e.g. the preferred shell defaults to the login
+# shell.
 install_generated () {
+	local login_sh pref_sh shells=() shell pref_ssh
+
+	# A user has one login shell and may prefer a different shell, e.g.
+	# login with bash and prefer zsh. The rc of the login shell is always
+	# installed and the preferred shell is added when it differs.
+	login_sh="$(login_shell)"
+	pref_sh="$(ask_pref "Preferred shell?" "$login_sh" bash zsh)"
+
+	shells=("$login_sh")
+	if [ "$pref_sh" != "$login_sh" ]; then
+		shells+=("$pref_sh")
+	fi
+	for shell in "${shells[@]}"; do
+		gen_item shrex.bash "$HOME/.${shell}rc" "$shell"
+	done
+
 	gen_item gitconfig.bash "${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}"
 	gen_item lynxrc.bash "$HOME/.lynxrc"
 	gen_item quiltrc.bash "$HOME/.quiltrc"
 	gen_item ripgreprc.bash "$HOME/.ripgreprc"
 	gen_item tmux.bash "$HOME/.tmux.conf"
-	gen_item shellrc.bash "$HOME/.bashrc" bash
-	gen_item shellrc.bash "$HOME/.zshrc" zsh
-	# The ssh config is a placeholder template, generate it only when
-	# needed and adapt it before use.
-	#gen_item sshconfig.bash "$HOME/.ssh/config"
+
+	# The ssh config is a placeholder template, only generate it when
+	# preferred and adapt it before use.
+	pref_ssh="$(ask_pref "Generate the ssh config template?" no yes no)"
+	if [ "$pref_ssh" = "yes" ]; then
+		gen_item sshconfig.bash "$HOME/.ssh/config"
+	fi
 }
 
 cmd_install () {

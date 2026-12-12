@@ -8,7 +8,11 @@
 # Both rc files load the common shell settings from shrex and their own
 # parts from bashrex or zshrex, only the shell specific header differs.
 #
-# Usage: shellrc.bash install|uninstall bash|zsh
+# Usage: shrex.bash install|uninstall [bash|zsh]
+#
+# Without a shell argument the rc of the login shell is used, this is the
+# unattended default. The zenmoi installer asks for the preferred shell in
+# an interactive install and passes it to this script.
 
 # Stop on first error.
 set -e
@@ -126,20 +130,39 @@ gen_rc () {
 }
 
 usage () {
-	echo "Usage: shellrc.bash install|uninstall bash|zsh" >&2
+	echo "Usage: shrex.bash install|uninstall [bash|zsh]" >&2
+}
+
+# login_shell prints the login shell of the user, bash when unknown.
+login_shell () {
+	local shell
+	shell="$(basename "${SHELL:-/bin/bash}")"
+	case "$shell" in
+	bash | zsh)
+		echo "$shell"
+		;;
+	*)
+		echo "bash"
+		;;
+	esac
 }
 
 main () {
 	local cmd="${1:-}" shell="${2:-}" conf
 
-	case "$shell" in
-	bash | zsh)
-		;;
-	*)
-		usage
-		exit "$EXIT_ERROR"
-		;;
-	esac
+	if [ -z "$shell" ]; then
+		# Unattended default: generate the rc of the login shell.
+		shell="$(login_shell)"
+	else
+		case "$shell" in
+		bash | zsh)
+			;;
+		*)
+			usage
+			exit "$EXIT_ERROR"
+			;;
+		esac
+	fi
 
 	conf="$(conf_of "$shell")"
 
