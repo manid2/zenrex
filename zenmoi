@@ -1,0 +1,551 @@
+#!/usr/bin/env bash
+
+# zenmoi - installer of the zenrex workspace.
+#
+# Installs the components with the scripts in scripts/: the rc files are
+# generated, the vimrex editor configs are copied for the selected editor
+# and the remaining hand written configs in the dot-* files, dot-config/
+# and dot-local/ directories are symlinked.
+#
+# Only the files installed by zenmoi are ever removed on uninstall. Every
+# installed file is tracked in the state store at:
+#   ${XDG_STATE_HOME:-$HOME/.local/state}/zenmoi/installed
+# following the XDG Base Directory Specification.
+#
+# Usage: zenmoi install|uninstall
+
+# Stop on first error, revert the actions of this run on failure and let
+# the ERR trap fire within functions.
+set -e
+set -o errtrace
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# XDG base directories, see the XDG Base Directory Specification.
+xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}"
+xdg_state="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+state_dir="$xdg_state/zenmoi"
+state_file="$state_dir/installed"
+log_file="$state_dir/log"
+
+# State records in memory, written to the state file only after all
+# actions of a run succeeded.
+state_data=""
+
+# Actions of this run, used to revert them on failure.
+run_file="$(mktemp)"
+
+trap 'rm -f "$run_file"' EXIT
+trap 'revert_run' ERR
+
+# Print a path with $HOME shortened to '~'.
+tilde () {
+	case "$1" in
+	"$HOME"/*)
+		echo "~${1#"$HOME"}"
+		;;
+	*)
+		echo "$1"
+		;;
+	esac
+}
+
+# Prompt the user with a yes/no question.
+# Usage: prompt_yes_no <prompt> [default] where default is 'y' or 'n'.
+prompt_yes_no () {
+	local prompt="$1" default="${2:-n}" reply
+	while true; do
+		if [ "$default" = "y" ]; then
+			read -r -p "$prompt [Y/n] " reply || return 1
+		else
+			read -r -p "$prompt [y/N] " reply || return 1
+		fi
+		case "$reply" in
+			[Yy]*)
+				return 0
+				;;
+			[Nn]*)
+				return 1
+				;;
+			"")
+				if [ "$default" = "y" ]; then
+					return 0
+				fi
+				return 1
+				;;
+			*)
+				echo "Please answer yes or no."
+				;;
+		esac
+	done
+}
+
+# Print the login shell of the user, bash when unknown.
+login_shell () {
+	local shell
+	shell="$(basename "${SHELL:-/bin/bash}")"
+	case "$shell" in
+	bash | zsh)
+		echo "$shell"
+		;;
+	*)
+		echo "bash"
+		;;
+	esac
+}
+
+# Ask a preference question in an interactive install and print the
+# answer. An unattended install i.e. not interactive, applies the default
+# without asking.
+# Usage: ask_pref <prompt> <default> <answer> [<answer>...]
+ask_pref () {
+	local prompt="$1" default="$2"
+	shift 2
+	local valid="$*" reply
+
+	if [ ! -t 0 ]; then
+		# Unattended install, apply the default.
+		echo "$default"
+		return 0
+	fi
+	while true; do
+		if ! read -r -p "$prompt (default: $default): " reply; then
+			echo "$default"
+			return 0
+		fi
+		if [ -z "$reply" ]; then
+			echo "$default"
+			return 0
+		fi
+		case " $valid " in
+		*" $reply "*)
+			echo "$reply"
+			return 0
+			;;
+		*)
+			echo "Please answer one of: $valid."
+			;;
+		esac
+	done
+}
+
+# Print a preference from the environment variable <env_name> or ask for
+# it with ask_pref, e.g. ZENMOI_EDITOR presets the preferred editor. This
+# allows unattended installs to select a preference instead of the default
+# and is also used by the tests.
+# Usage: pref_or_ask <env_name> <prompt> <default> <answer> [<answer>...]
+pref_or_ask () {
+	local env_name="$1" prompt="$2" default="$3"
+	shift 3
+	local valid="$*" preset
+	preset="$(printenv "$env_name")" || preset=""
+	if [ -n "$preset" ]; then
+		case " $valid " in
+		*" $preset "*)
+			echo "$preset"
+			return 0
+			;;
+		*)
+			echo "WARN: invalid $env_name '$preset', using the default." >&2
+			;;
+		esac
+	fi
+	ask_pref "$prompt" "$default" "$@"
+}
+
+# Back up an existing file or directory with a timestamp suffix.
+# Usage: backup_file <path>
+backup_file () {
+	local path="$1"
+	local backup
+	backup="$path.bak.$(date +%Y%m%d%H%M%S)"
+	mv "$path" "$backup"
+	echo "Backed up $(tilde "$path") to $(tilde "$backup")."
+}
+
+# Log an action to the state store log file.
+# Usage: log_action <message>
+log_action () {
+	mkdir -pv "$state_dir"
+	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log_file"
+}
+
+# Read the state records of previously installed files.
+state_load () {
+	if [ -f "$state_file" ]; then
+		state_data="$(cat "$state_file")"
+		# The command substitution strips the trailing newline, add it
+		# back so that appended records start on a new line.
+		if [ -n "$state_data" ]; then
+			state_data+=$'\n'
+		fi
+	fi
+}
+
+# Check if a target path is recorded in the state.
+# Usage: state_has <target>
+state_has () {
+	printf '%s\n' "$state_data" | \
+		awk -F '\t' -v t="$1" '$2 == t { found = 1 } END { exit !found }'
+}
+
+# Add a record to the state. Any field after the target, e.g. the generator
+# script and its arguments, is stored tab separated.
+# Usage: state_add <type> <target> [<field>...]
+state_add () {
+	local type="$1" target="$2"
+	shift 2
+	state_data+="$type"$'\t'"$target"
+	if [ $# -gt 0 ]; then
+		local IFS=$'\t'
+		state_data+=$'\t'"$*"
+	fi
+	state_data+=$'\n'
+}
+
+# Write the state records to the state file.
+state_save () {
+	mkdir -pv "$state_dir"
+	local new="$state_file.new"
+	printf '%s' "$state_data" > "$new"
+	mv "$new" "$state_file"
+}
+
+# Print the input lines in reverse order.
+reverse_lines () {
+	awk '{ lines[NR] = $0 } END { for (i = NR; i >= 1; i--) print lines[i] }'
+}
+
+# Revert the actions of this run, called on unexpected errors. The state
+# file is not touched so it keeps the records of the previous state.
+revert_run () {
+	# The ERR trap also fires within command substitutions when a command
+	# fails there, e.g. 'realpath --relative-to' is not supported on macOS.
+	# Ignore those, the caller handles the failure of the substitution.
+	if [ "${BASH_SUBSHELL:-0}" -gt 0 ]; then
+		return 0
+	fi
+	trap - ERR
+	echo "ERROR: command failed, reverting the changes of this run."
+	local f script args
+	while IFS=$'\t' read -r -a f; do
+		case "${f[0]}" in
+		link)
+			echo "Reverted link $(tilde "${f[1]}")."
+			rm -f "${f[1]}"
+			;;
+		gen)
+			script="${f[2]}"
+			args=("${f[@]:3}")
+			bash "$repo/scripts/$script" uninstall "${args[@]}" || true
+			;;
+		esac
+	done < <(reverse_lines < "$run_file")
+}
+
+# Check if a path is a symlink into this repository, including broken
+# links to files that were removed from the repository.
+# Usage: is_our_link <path>
+is_our_link () {
+	local resolved
+	if [ ! -L "$1" ]; then
+		return 1
+	fi
+	resolved="$(readlink -f "$1" 2>/dev/null || true)"
+	case "$resolved" in
+	"$repo"/*)
+		return 0
+		;;
+	*)
+		return 1
+		;;
+	esac
+}
+
+# Print a symlink target relative to the destination directory when
+# possible, else the absolute source path.
+# Usage: rel_target <dst_dir> <src>
+rel_target () {
+	local rel
+	if rel="$(realpath --relative-to="$1" "$2" 2>/dev/null)"; then
+		echo "$rel"
+	else
+		echo "$2"
+	fi
+}
+
+# Symlink src to dst and record it in the state. An existing symlink into
+# this repository is replaced, any other existing file or directory is
+# only replaced after asking the user, else this item is skipped.
+# Usage: link_item <src> <dst>
+link_item () {
+	local src="$1" dst="$2" recorded=0
+
+	if state_has "$dst"; then
+		if [ -L "$dst" ]; then
+			# Already installed by zenmoi.
+			return 0
+		fi
+		# Recorded but missing, install it again without a new record.
+		recorded=1
+	fi
+
+	if [ -e "$dst" ] || [ -L "$dst" ]; then
+		if is_our_link "$dst"; then
+			# Our own link from an older install layout, replace it.
+			rm "$dst"
+		elif [ ! -t 0 ]; then
+			echo "Skip: $(tilde "$dst") already exists."
+			return 0
+		elif prompt_yes_no "$(tilde "$dst") already exists, replace it?"; then
+			backup_file "$dst"
+		else
+			echo "Skip: keeping existing $(tilde "$dst")."
+			return 0
+		fi
+	fi
+
+	ln -s "$(rel_target "$(dirname "$dst")" "$src")" "$dst"
+	echo "Linked $(tilde "$src") to $(tilde "$dst")."
+	if [ "$recorded" -eq 0 ]; then
+		state_add link "$dst"
+	fi
+	printf 'link\t%s\n' "$dst" >> "$run_file"
+	log_action "install link $(tilde "$dst")"
+}
+
+# Run a config generator script and record the generated file in the
+# state. Skips e.g. when the tool is not installed or the config exists.
+# Usage: gen_item <script> <target> [<script args>...]
+gen_item () {
+	local script="$1" target="$2" ret=0 recorded=0
+	shift 2
+	local args=("$@")
+
+	if state_has "$target"; then
+		if [ -e "$target" ] || [ -L "$target" ]; then
+			# Already installed by zenmoi.
+			return 0
+		fi
+		# Recorded but missing, generate it again without a new record.
+		recorded=1
+	fi
+
+	bash "$repo/scripts/$script" install "${args[@]}" || ret=$?
+	case "$ret" in
+	0)
+		if [ "$recorded" -eq 0 ]; then
+			state_add gen "$target" "$script" "${args[@]}"
+		fi
+		printf 'gen\t%s\t%s' "$target" "$script" >> "$run_file"
+		if [ "${#args[@]}" -gt 0 ]; then
+			printf '\t%s' "${args[@]}" >> "$run_file"
+		fi
+		printf '\n' >> "$run_file"
+		log_action "install gen $(tilde "$target") $script ${args[*]}"
+		;;
+	2)
+		# Skipped by the generator, do not record it in the state.
+		;;
+	*)
+		echo "WARN: $script install failed with exit code $ret."
+		;;
+	esac
+}
+
+# Remove the links of older install layouts that were renamed or replaced
+# by generated configs. Only links into this repository and broken links
+# are removed, else the user is asked.
+migrate_old_layout () {
+	local old link
+
+	# Config directories renamed to shrex, bashrex and zshrex.
+	for old in shellcommon bashrcparts zshrcparts; do
+		link="$xdg_config/$old"
+		if [ ! -L "$link" ]; then
+			continue
+		fi
+		if is_our_link "$link" || [ ! -e "$link" ]; then
+			echo "Remove old link $(tilde "$link")."
+			rm "$link"
+		elif [ -t 0 ] && prompt_yes_no \
+			"$(tilde "$link") is an old install link, remove it?"; then
+			rm "$link"
+		else
+			echo "Skip: keeping old link $(tilde "$link")."
+		fi
+	done
+
+	# Config files replaced by generator scripts, their links are broken
+	# since the repo files were removed.
+	for old in lynxrc quiltrc ripgreprc bashrc tmux.conf zshrc ssh/config; do
+		link="$HOME/.$old"
+		if [ -L "$link" ] && { is_our_link "$link" || [ ! -e "$link" ]; }; then
+			echo "Remove old link $(tilde "$link")."
+			rm "$link"
+		fi
+	done
+}
+
+# Symlink the remaining dot-* config files into the home directory.
+install_home () {
+	local src
+	for src in "$repo"/dot-*rc; do
+		if [ ! -f "$src" ]; then
+			continue
+		fi
+		link_item "$src" "$HOME/.${src##*/dot-}"
+	done
+}
+
+# Symlink the custom executables into ~/.local/bin.
+install_local_bin () {
+	local src
+	mkdir -pv "$HOME/.local/bin"
+	for src in "$repo"/dot-local/bin/*; do
+		if [ ! -f "$src" ]; then
+			continue
+		fi
+		link_item "$src" "$HOME/.local/bin/${src##*/}"
+	done
+}
+
+# Symlink the config directories into the XDG config directory.
+install_config () {
+	local src
+	mkdir -pv "$xdg_config"
+	for src in "$repo"/dot-config/*/; do
+		if [ ! -d "$src" ]; then
+			continue
+		fi
+		src="${src%/}"
+		if [ "${src##*/}" = "nvim" ]; then
+			# The nvim configs are installed by scripts/vimrex.bash.
+			continue
+		fi
+		link_item "$src" "$xdg_config/${src##*/}"
+	done
+}
+
+# Generate the config files with the scripts in scripts/. Preference
+# questions are asked in an interactive install, an unattended install
+# applies the defaults, e.g. the preferred shell defaults to the login
+# shell.
+install_generated () {
+	local login_sh pref_sh shells=() shell pref_ssh editor editor_target
+
+	# The vimrex editor suite, vim is the unattended default.
+	editor="$(pref_or_ask ZENMOI_EDITOR "Preferred editor?" vim vim nvim both)"
+	if [ "$editor" = "nvim" ]; then
+		editor_target="$xdg_config/nvim"
+	else
+		editor_target="$HOME/.vimrc"
+	fi
+	gen_item vimrex.bash "$editor_target" "$editor"
+
+	# A user has one login shell and may prefer a different shell, e.g.
+	# login with bash and prefer zsh. The rc of the login shell is always
+	# installed and the preferred shell is added when it differs.
+	login_sh="$(login_shell)"
+	pref_sh="$(pref_or_ask ZENMOI_SHELL "Preferred shell?" "$login_sh" \
+		bash zsh)"
+
+	shells=("$login_sh")
+	if [ "$pref_sh" != "$login_sh" ]; then
+		shells+=("$pref_sh")
+	fi
+	for shell in "${shells[@]}"; do
+		gen_item shrex.bash "$HOME/.${shell}rc" "$shell"
+	done
+
+	gen_item gitconfig.bash "${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}"
+	gen_item lynxrc.bash "$HOME/.lynxrc"
+	gen_item quiltrc.bash "$HOME/.quiltrc"
+	gen_item ripgreprc.bash "$HOME/.ripgreprc"
+	gen_item tmux.bash "$HOME/.tmux.conf"
+
+	# The ssh config is a placeholder template, only generate it when
+	# preferred and adapt it before use.
+	pref_ssh="$(pref_or_ask ZENMOI_SSH "Generate the ssh config template?" \
+		no yes no)"
+	if [ "$pref_ssh" = "yes" ]; then
+		gen_item sshconfig.bash "$HOME/.ssh/config"
+	fi
+}
+
+cmd_install () {
+	state_load
+	migrate_old_layout
+	install_home
+	install_local_bin
+	install_config
+	install_generated
+	state_save
+	echo "Install complete, state saved in $(tilde "$state_file")."
+}
+
+cmd_uninstall () {
+	state_load
+	if [ -z "$state_data" ]; then
+		echo "Nothing installed, the state store is empty."
+		return 0
+	fi
+
+	# Remove in reverse order of the install. Only the files recorded in
+	# the state are removed and generator scripts keep configs that were
+	# modified after generation.
+	local kept="" line f target script args ret
+	while IFS=$'\t' read -r line; do
+		IFS=$'\t' read -r -a f <<< "$line"
+		target="${f[1]}"
+		case "${f[0]}" in
+		link)
+			if [ -L "$target" ]; then
+				echo "Removed $(tilde "$target")."
+				rm "$target"
+				log_action "uninstall link $(tilde "$target")"
+			elif [ -e "$target" ]; then
+				echo "Skip: keeping $(tilde "$target"), it is not a link."
+			fi
+			;;
+		gen)
+			script="${f[2]}"
+			args=("${f[@]:3}")
+			ret=0
+			bash "$repo/scripts/$script" uninstall "${args[@]}" || ret=$?
+			if [ "$ret" -ne 0 ] && [ "$ret" -ne 2 ]; then
+				# Keep the record on unexpected errors to retry later.
+				kept+="$line"$'\n'
+			else
+				log_action "uninstall gen $(tilde "$target") $script"
+			fi
+			;;
+		esac
+	done < <(printf '%s' "$state_data" | reverse_lines)
+
+	state_data="$kept"
+	state_save
+	echo "Uninstall complete, state saved in $(tilde "$state_file")."
+}
+
+usage () {
+	echo "Usage: zenmoi install|uninstall"
+}
+
+main () {
+	case "${1:-}" in
+	install)
+		cmd_install
+		;;
+	uninstall)
+		cmd_uninstall
+		;;
+	*)
+		usage >&2
+		exit 1
+		;;
+	esac
+}
+
+main "$@"

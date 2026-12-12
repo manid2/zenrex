@@ -1,0 +1,8 @@
+# Run the zenrex tests in a container:
+#   podman compose run --rm tests
+services:
+  tests:
+    build:
+      dockerfile: Containerfile
+    volumes:
+      - .:/workspace

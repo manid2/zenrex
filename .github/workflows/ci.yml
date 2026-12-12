@@ -1,0 +1,36 @@
+# CI, runs the pre-commit lint checks first and then the test suite in
+# the ubuntu test container, the same as locally with:
+#   pre-commit run --all-files
+#   podman compose run --rm tests
+name: ci
+
+on: [push, pull_request]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Install the lint tools
+        run: |
+          pipx install pre-commit
+          npm install
+          go install github.com/z-shell/zsh-lint/cmd/zsh-lint@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Run the pre-commit checks
+        run: pre-commit run --all-files
+
+  tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    container: ubuntu:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq ca-certificates git zsh
+      - name: Check out the repository
+        uses: actions/checkout@v4
+      - name: Run tests
+        run: bash tests/run.bash

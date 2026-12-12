@@ -56,7 +56,7 @@ EOF
 
 # echo before executing the commands
 _exec () {
-	echo "cmd: $@"
+	echo "cmd: $*"
 	"$@"
 }
 
@@ -109,7 +109,7 @@ if [ ! -f "$guest_disk_img" ]; then
 		qemu-img create \
 		-f "$guest_disk_fmt" \
 		"$guest_disk_img" \
-		$GUEST_HDD \
+		"$GUEST_HDD" \
 		;
 
 	_exec \
@@ -117,8 +117,8 @@ if [ ! -f "$guest_disk_img" ]; then
 		-cdrom "$guest_iso" \
 		-drive "file=${guest_disk_img},format=${guest_disk_fmt}" \
 		-enable-kvm \
-		-m $GUEST_RAM \
-		-smp $GUEST_CPUS \
+		-m "$GUEST_RAM" \
+		-smp "$GUEST_CPUS" \
 		;
 fi
 
@@ -138,9 +138,9 @@ _exec \
 	qemu-system-x86_64 \
 	-drive "file=${guest_disk_snapshot},format=${guest_disk_fmt}" \
 	-enable-kvm \
-	-m $GUEST_RAM \
+	-m "$GUEST_RAM" \
 	-serial mon:stdio \
-	-smp $GUEST_CPUS \
+	-smp "$GUEST_CPUS" \
 	-audiodev id=pa,driver=pa \
 	-vga virtio \
 	-cpu host \

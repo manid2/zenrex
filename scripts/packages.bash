@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 
-source dot-config/shellcommon/common/common.sh
+# Variables like SYS_NAME are defined in the sourced shell common config
+# file.
+# shellcheck disable=SC2154
+# shellcheck disable=SC1090,SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" \
+	&& pwd)/../dot-config/shrex/common/common.sh"
 
 # install python packages
 if [ "$(command -v pipx)" ]; then
@@ -20,6 +25,7 @@ if [ "$(command -v cargo)" ]; then
 		git-delta
 		ripgrep
 		sd
+		tldr
 		zoxide
 	)
 	cargo install "${cargo_packages[@]}"
@@ -36,7 +42,7 @@ fi
 # install golang packages
 if [ "$(command -v go)" ]; then
 	go_packages=(
-		cobra-cli
+		github.com/file-go/fil@latest
 	)
 	go install "${go_packages[@]}"
 fi
@@ -68,6 +74,7 @@ install_brew_packages () {
 		gitk
 		global
 		go
+		gnu-sed
 		grep
 		hugo
 		info
@@ -105,7 +112,9 @@ install_brew_packages () {
 		grep
 		install
 		make
+		readlink
 		realpath
+		sed
 	)
 
 	for pkg in "${gnu_utils[@]}"

@@ -21,35 +21,35 @@ tmux_create_windows () {
 	for i in {0..3};
 	do
 		echo "$msg_prefix 'w$i' in '$tmux_session' session"
-		tmux "${opts[@]}" -t "$tmux_session:$i" -n "w$i" $SHELL
+		tmux "${opts[@]}" -t "$tmux_session:$i" -n "w$i" "$SHELL"
 	done
 	tmux select-window -t "$tmux_session:0"
 }
 
 tmux_save_session () {
-	if ! $(tmux_has_session); then
+	if ! tmux_has_session; then
 		echo "tmux creating new '$tmux_session' session"
 		tmux new-session -d -s "$tmux_session"
 		if [ ! -f "$tmux_resurrect_last" ]; then
 			tmux_create_windows
-			tmux run-shell $tmux_resurrect_save
+			tmux run-shell "$tmux_resurrect_save"
 			tmux_session_new=true
 		fi
 	fi
 }
 
 tmux_restore_session () {
-	if ! $(tmux_has_session); then
+	if ! tmux_has_session; then
 		echo "tmux need active '$tmux_session' session to restore"
 		exit 1
 	fi
 
-	if ! $tmux_session_new && [ -f "$tmux_resurrect_last" ]; then
+	if ! "$tmux_session_new" && [ -f "$tmux_resurrect_last" ]; then
 		echo "tmux restoring '$tmux_session' session"
-		tmux run-shell $tmux_resurrect_restore
+		tmux run-shell "$tmux_resurrect_restore"
 	fi
 
-	if [ -z $TMUX ]; then
+	if [ -z "$TMUX" ]; then
 		echo "tmux attaching to '$tmux_session' session"
 		tmux attach -t "$tmux_session"
 	fi

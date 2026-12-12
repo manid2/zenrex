@@ -1,0 +1,28 @@
+# Pre-commit hooks, see https://pre-commit.com
+# Usage: pre-commit install && pre-commit run --all-files
+#
+# Prerequisites:
+# - pre-commit: pip3 install --user pre-commit
+# - node with npm: npm install (markdownlint-cli)
+# - go: go install github.com/z-shell/zsh-lint/cmd/zsh-lint@latest
+repos:
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.9.0.6
+    hooks:
+      - id: shellcheck
+        name: shellcheck
+        # shellcheck does not support zsh, zsh files use zsh-lint.
+        exclude: \.zsh$
+  - repo: local
+    hooks:
+      - id: markdownlint
+        name: markdownlint
+        entry: npm run --silent m-lint
+        language: system
+        pass_filenames: false
+        files: \.md$
+      - id: zsh-lint
+        name: zsh-lint
+        entry: zsh-lint
+        language: system
+        types: [zsh]

@@ -1,31 +1,37 @@
 {
-  "name": "manid2-dotfiles",
-  "version": "1.0.0",
-  "description": "Swiss army knife of Software Engineer",
+  "name": "zenrex",
+  "version": "2.0.0",
+  "description": "Named after the T-Rex, zenrex is the apex predator of terminals - an extreme fast development environment: shrex shell suite, vimrex editor suite.",
   "scripts": {
     "m-links-check": "linkinator --config '.linkinator.config.json' 'README.md'",
-    "m-lint": "markdownlint --config '.markdownlint.json' 'README.md'",
+    "m-lint": "markdownlint --config '.markdownlint.json' 'README.md' 'AGENTS.md' 'docs/'",
     "lint": "npm run m-lint",
     "test": "npm run lint && npm run m-links-check"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/manid2/dotfiles.git"
+    "url": "https://github.com/manid2/zenrex.git"
   },
   "keywords": [
+    "zenrex",
     "dotfiles",
-    "scripts",
-    "configurations",
+    "cli",
+    "terminal",
+    "productivity",
+    "shell",
+    "zsh",
+    "bash",
+    "neovim",
     "vimrc",
     "zshrc",
     "bashrc"
   ],
   "author": "Mani Kumar",
-  "license": "GPL-3.0",
+  "license": "Apache-2.0",
   "bugs": {
-    "url": "https://github.com/manid2/dotfiles/issues"
+    "url": "https://github.com/manid2/zenrex/issues"
   },
-  "homepage": "https://github.com/manid2/dotfiles#readme",
+  "homepage": "https://github.com/manid2/zenrex#readme",
   "devDependencies": {
     "linkinator": "^6.0.4",
     "markdownlint-cli": "^0.38.0"
