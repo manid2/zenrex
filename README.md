@@ -1,15 +1,30 @@
-dotfiles
-========
+zenrex
+======
 
-Swiss army knife of Software Engineer. Simplifies complex and repetitive
-tasks. Save, restore & sync configurations.
+Named after the T-Rex, `zenrex` is the apex predator of terminals: an
+extreme fast development environment of configurations and utilities.
 
-This repository is a collection of system configurations and tools for all my
-tasks in coding, admin and general system use.
+`zenrex` is a portable command line workspace: 150+ curated commands, modular
+shell plugins and a tuned Vim/Neovim setup that turn a stock terminal into a
+fast, personal IDE. Save, restore and sync it all with one command.
 
-Tested on Gnu/Linux OS such as Debian and its derivatives Ubuntu and Kali.
-Minimal support for MacOS as it is not "free" and recommended to use Gnu
-variants of Unix tools such as `find`, `xargs`, `ls`, etc using Homebrew.
+It is a family of tools, each ruling its own domain:
+
+* __shrex__ - shell scripts suite with __zshrex__ for zsh and __bashrex__ for
+  bash: aliases, functions, completions and plugins.
+* __vimrex__ - the Vim/Neovim editor suite: keymaps, async git statusline and
+  AI-assisted editing.
+
+Why you will like it:
+
+* __One-command setup__ - `./install` symlinks every configuration into place,
+  no root, no heavy framework, no vendor lock-in.
+* __Modular by design__ - each tool's aliases, functions and keymaps live in
+  its own plugin script, so code stays debuggable and detachable.
+* __Everywhere you work__ - tested on Debian, Ubuntu and Kali; works on macOS
+  with GNU coreutils from Homebrew.
+* __Yours to fork__ - plain shell and Vim script, liberally licensed
+  (Apache 2.0), easy to read, trim and extend.
 
 Install
 -------
@@ -19,7 +34,7 @@ in `$HOME` or `$XDG_CONFIG_HOME` for the system software to use the
 configuration and run command scripts i.e. `~/.bashrc`, `~/.zshrc`,
 `~/.vimrc`.
 
-For this just run `./install` in `dotfiles` repository root directory.
+For this just run `./install` in `zenrex` repository root directory.
 
 Uninstall
 ---------
@@ -27,7 +42,7 @@ Uninstall
 Uninstalling means just removing the relative symbolic links from the
 installed locations.
 
-For this just run `./uninstall` in `dotfiles` repository root directory.
+For this just run `./uninstall` in `zenrex` repository root directory.
 
 Why do we need this repository?
 -------------------------------
@@ -154,7 +169,7 @@ understood from the code and comments in code.
 Design
 ------
 
-Ideally there is no need to design the `dotfiles` file layout and code as they
+Ideally there is no need to design the `zenrex` file layout and code as they
 are just simple collection of configurations and scripts. This is what I had
 done initially. Started simple and added shell and vim scripts over time.
 
@@ -185,7 +200,7 @@ plugin for `fzf` tool depends on the shell so it is sourced into
 File layout
 -----------
 
-`dotfiles` file layout is based on grouping the task or use case related
+`zenrex` file layout is based on grouping the task or use case related
 scripts such as aliases, plugins, keymaps and options into their units that
 are later sourced into main shell configuration scripts.
 
@@ -227,3 +242,9 @@ dot-config/nvim
 |-- options.vim
 `-- plugins.vim
 ```
+
+License
+-------
+
+Licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE)
+file for details.
