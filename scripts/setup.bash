@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
-source dot-config/shellcommon/plugins/lnr/lnr.plugin.sh
+# shellcheck disable=SC1090,SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" \
+	&& pwd)/../dot-config/shellcommon/plugins/lnr/lnr.plugin.sh"
 
 if [ ! -f ~/.local/share/nvim/plugged/vim-plug-setup-done ]; then
 	vim '+PlugInstall' '+qa'
@@ -69,7 +71,7 @@ setup_uv() {
 	for c in uv uvx; do
 		if command -v "$c" >/dev/null 2>&1; then
 			f="$comp_dir/${c}.${shell}"
-			"$c" generate-shell-completion "$shell" > $f
+			"$c" generate-shell-completion "$shell" > "$f"
 		fi
 	done
 }

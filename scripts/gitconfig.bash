@@ -39,7 +39,10 @@ prompt_yes_no () {
 				return 1
 				;;
 			"")
-				[ "$default" = "y" ] && return 0 || return 1
+				if [ "$default" = "y" ]; then
+					return 0
+				fi
+				return 1
 				;;
 			*)
 				echo "Please answer yes or no."

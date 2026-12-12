@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 
-source dot-config/shellcommon/common/common.sh
+# Variables like NVM_DIR, RVM_DIR and CONDA_DIR are defined in the sourced
+# shell common config file.
+# shellcheck disable=SC2154
+# shellcheck disable=SC1090,SC1091
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" \
+	&& pwd)/../dot-config/shellcommon/common/common.sh"
 
 # vim-plug - vim plugin manager
 VIM_PLUG="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/site/autoload/plug.vim"
@@ -17,7 +22,7 @@ PROFILE=/dev/null
 if [ ! -d "$NVM_DIR" ]; then
 	mkdir -pv "$NVM_DIR"
 	# install nvm
-	curl -sSfL $NVM_URL | PROFILE="$PROFILE" NVM_DIR="$NVM_DIR" bash
+	curl -sSfL "$NVM_URL" | PROFILE="$PROFILE" NVM_DIR="$NVM_DIR" bash
 	# use nvm to install node & npm
 	if [ -s "$NVM_DIR/nvm.sh" ]; then
 		source "$NVM_DIR/nvm.sh"

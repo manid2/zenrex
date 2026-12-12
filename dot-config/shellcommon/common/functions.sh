@@ -15,7 +15,8 @@ source_plugins () {
 
 	while IFS= read -r ppath;
 	do
-		local pname="$(basename "$ppath")"
+		local pname
+		pname="$(basename "$ppath")"
 		local pfile="$ppath/$pname.plugin.$psfx"
 
 		if [ -f "$pfile" ]; then

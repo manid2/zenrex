@@ -51,7 +51,8 @@ lnr_target () {
 }
 
 lnr_target_share () {
-	local t=$(echo "$2" | sed "s/.*\/share/share/g")
+	local t
+	t=$(echo "$2" | sed "s/.*\/share/share/g")
 	t="$HOME/.local/$t"
 	lnr_target "$1" "$2" "$t"
 }

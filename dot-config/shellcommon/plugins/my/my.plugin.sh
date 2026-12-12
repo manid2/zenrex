@@ -1,8 +1,8 @@
-# shellcheck disable=SC1090,SC1091
+# shellcheck disable=SC1090,SC1091,SC2154
 
 # --- aliases ---
 # workspace aliases
-# shellcheck disable=2154
+# variables like mwp are defined in the sourced shell common config file.
 export mydp="$mwp/mydocs"
 export myrp="$mwp/myrepos"
 export mybp="$myrp/manid2.gitlab.io"

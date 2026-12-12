@@ -14,7 +14,7 @@
 # Stop on first error.
 set -e
 
-# shellcheck source=common.bash
+# shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
 conf="${SSH_CONFIG_PATH:-$HOME/.ssh/config}"

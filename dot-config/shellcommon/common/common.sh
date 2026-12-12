@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2034,SC2059
+# shellcheck shell=bash disable=SC2034,SC2059,SC1090,SC1091
 
 SYS_NAME=$(uname -s)
 SYS_PREFIX=/usr
