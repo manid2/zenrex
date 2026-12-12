@@ -85,6 +85,16 @@ Unattended install with preset preferences:
 ZENMOI_EDITOR=nvim ./zenmoi install < /dev/null
 ```
 
+macOS Support
+-------------
+
+macOS is supported with the GNU utilities from homebrew, the builtin BSD
+utilities are not used. Run `scripts/packages.bash` once to install them
+with homebrew and link `find`, `grep`, `install`, `make`, `readlink`,
+`realpath` and `sed` from the homebrew prefix over the builtin ones in
+`/usr/local/bin`. The tests in `tests/test_gnu_utils.bash` verify the
+required GNU behavior of these utilities.
+
 Tests
 -----
 

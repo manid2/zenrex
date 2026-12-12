@@ -74,6 +74,7 @@ install_brew_packages () {
 		gitk
 		global
 		go
+		gnu-sed
 		grep
 		hugo
 		info
@@ -111,7 +112,9 @@ install_brew_packages () {
 		grep
 		install
 		make
+		readlink
 		realpath
+		sed
 	)
 
 	for pkg in "${gnu_utils[@]}"

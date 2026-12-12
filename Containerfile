@@ -4,7 +4,7 @@
 # The GitHub Actions CI workflow builds this container and runs the same
 # tests in it, so the tests run in the same environment locally and in CI.
 
-FROM ubuntu:24.04
+FROM ubuntu:latest
 
 # git is used by the gitconfig generator tests, zsh by the plugin loader
 # test and ca-certificates by the checkout in CI. bash is part of the base
