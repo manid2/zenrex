@@ -5,7 +5,7 @@
 # This keeps the zsh settings under version control while the file itself
 # stays machine specific.
 #
-# Usage: zshrc.bash
+# Usage: zshrc.bash install|uninstall
 
 # Stop on first error.
 set -e
@@ -13,9 +13,9 @@ set -e
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
-conf="${ZSHRC_PATH:-$HOME/.zshrc}"
-tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
+
+conf="${ZSHRC_PATH:-$HOME/.zshrc}"
 
 # w writes one raw line to the config.
 w () {
@@ -73,13 +73,25 @@ gen_zshrc () {
 }
 
 main () {
-	if ! prepare_target "$conf"; then
-		exit 0
-	fi
-	mkdir -pv "$(dirname "$conf")"
-	gen_zshrc
-	mv "$tmp" "$conf"
-	echo "Generated $(tilde "$conf")."
+	case "${1:-}" in
+	install)
+		if ! prepare_target "$conf"; then
+			exit "$EXIT_SKIP"
+		fi
+		mkdir -pv "$(dirname "$conf")"
+		tmp="$(mktemp)"
+		gen_zshrc
+		mv "$tmp" "$conf"
+		echo "Generated $(tilde "$conf")."
+		;;
+	uninstall)
+		remove_target "$conf" gen_zshrc
+		;;
+	*)
+		gen_usage zshrc.bash
+		exit "$EXIT_ERROR"
+		;;
+	esac
 }
 
-main
+main "$@"

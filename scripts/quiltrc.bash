@@ -5,7 +5,9 @@
 # symlink. This keeps the quilt settings under version control while the file
 # itself stays machine specific.
 #
-# Usage: quiltrc.bash
+# The config is only generated when quilt is installed on this system.
+#
+# Usage: quiltrc.bash install|uninstall
 
 # Stop on first error.
 set -e
@@ -13,9 +15,9 @@ set -e
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
-conf="${QUILTRC_PATH:-$HOME/.quiltrc}"
-tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
+
+conf="${QUILTRC_PATH:-$HOME/.quiltrc}"
 
 # set_var writes one quilt setting in its native VAR="value" syntax.
 set_var () {
@@ -31,13 +33,26 @@ gen_quiltrc () {
 }
 
 main () {
-	if ! prepare_target "$conf"; then
-		exit 0
-	fi
-	mkdir -pv "$(dirname "$conf")"
-	gen_quiltrc
-	mv "$tmp" "$conf"
-	echo "Generated $(tilde "$conf")."
+	case "${1:-}" in
+	install)
+		require_tool quilt "$conf"
+		if ! prepare_target "$conf"; then
+			exit "$EXIT_SKIP"
+		fi
+		mkdir -pv "$(dirname "$conf")"
+		tmp="$(mktemp)"
+		gen_quiltrc
+		mv "$tmp" "$conf"
+		echo "Generated $(tilde "$conf")."
+		;;
+	uninstall)
+		remove_target "$conf" gen_quiltrc
+		;;
+	*)
+		gen_usage quiltrc.bash
+		exit "$EXIT_ERROR"
+		;;
+	esac
 }
 
-main
+main "$@"

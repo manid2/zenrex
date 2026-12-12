@@ -4,16 +4,19 @@ AGENTS.md
 Instructions for AI coding agents working on this repository.
 
 zenrex is a portable command line workspace: shell, editor and tool
-configurations installed into `$HOME` with `./install` and removed with
-`./uninstall`. Keep changes small, scripted and lint clean.
+configurations installed into `$HOME` with `./zenmoi install` and removed
+with `./zenmoi uninstall`. Keep changes small, scripted and lint clean.
 
 Layout
 ------
 
-* `install`, `uninstall` - deploy and remove configurations in `$HOME`.
+* `zenmoi` - install and uninstall the configurations, it tracks every
+  installed file in its state store at
+  `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`.
 * `dot-*` prefixed files at the root map to `$HOME` dotfiles, e.g.
   `dot-bashrc` to `~/.bashrc` (remaining files are symlinked).
-* `dot-config/` maps to `$XDG_CONFIG_HOME` (default `~/.config`).
+* `dot-config/` maps to `$XDG_CONFIG_HOME` (default `~/.config`), with the
+  shell suites in `shrex` (common), `bashrex` (bash) and `zshrex` (zsh).
 * `dot-local/bin/` maps to `~/.local/bin`.
 * `configs/` holds system level configurations that need root.
 * `scripts/` holds bash utility scripts, named after their tool, e.g.
@@ -26,6 +29,10 @@ Rules
   are __generated__ by scripts in `scripts/` so they stay real files on each
   machine, never symlinks. To change a configuration, edit its generator
   script; do not hand edit files in `$HOME`.
+* Generator scripts take the commands `install` and `uninstall` and report
+  with exit codes 0 (done), 1 (error) and 2 (skipped). A config is only
+  generated when its tool is installed, e.g. `~/.quiltrc` only when `quilt`
+  is available, but the uninstall command always removes it.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
   `scripts/`. Follow the structure of the generator scripts in `scripts/`
   and share their helpers from `scripts/common.bash`.
@@ -41,7 +48,7 @@ After changes, run:
 
 ```bash
 pre-commit run --all-files
-bash -n install uninstall scripts/*.bash
+bash -n zenmoi scripts/*.bash
 ```
 
 Never push commits without the user verifying the changes locally first.

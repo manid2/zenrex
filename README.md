@@ -17,8 +17,8 @@ It is a family of tools, each ruling its own domain:
 
 Why you will like it:
 
-* __One-command setup__ - `./install` symlinks every configuration into place,
-  no root, no heavy framework, no vendor lock-in.
+* __One-command setup__ - `./zenmoi install` puts every configuration into
+  place, no root, no heavy framework, no vendor lock-in.
 * __Modular by design__ - each tool's aliases, functions and keymaps live in
   its own plugin script, so code stays debuggable and detachable.
 * __Everywhere you work__ - tested on Debian, Ubuntu and Kali; works on macOS
@@ -35,17 +35,25 @@ configuration and run command scripts i.e. `~/.bashrc`, `~/.vimrc`.
 
 Home configurations such as `~/.gitconfig`, `~/.zshrc` and `~/.tmux.conf`
 are generated as real files by the scripts in `scripts/` so that they stay
-machine specific while their settings remain under version control.
+machine specific while their settings remain under version control. A config
+is only generated when its tool is installed, e.g. `~/.quiltrc` only when
+`quilt` is available, and settings of optional tools are skipped when they
+are missing, e.g. the git-delta pager.
 
-For this just run `./install` in `zenrex` repository root directory.
+`zenmoi` tracks every installed file in its state store at
+`${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`, following the XDG Base
+Directory Specification.
+
+For this just run `./zenmoi install` in `zenrex` repository root directory.
 
 Uninstall
 ---------
 
-Uninstalling means removing the relative symbolic links from the installed
-locations and the generated configuration files when they are not modified.
+Uninstalling means removing only the files recorded in the state store: the
+relative symbolic links and the generated configuration files when they were
+not modified after generation.
 
-For this just run `./uninstall` in `zenrex` repository root directory.
+For this just run `./zenmoi uninstall` in `zenrex` repository root directory.
 
 Why do we need this repository?
 -------------------------------

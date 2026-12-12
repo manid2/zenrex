@@ -5,7 +5,9 @@
 # This keeps the lynx settings under version control while the file itself
 # stays machine specific.
 #
-# Usage: lynxrc.bash
+# The config is only generated when lynx is installed on this system.
+#
+# Usage: lynxrc.bash install|uninstall
 
 # Stop on first error.
 set -e
@@ -13,9 +15,9 @@ set -e
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
-conf="${LYNXRC_PATH:-$HOME/.lynxrc}"
-tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
+
+conf="${LYNXRC_PATH:-$HOME/.lynxrc}"
 
 # set_opt writes one lynx setting in its native key=value syntax.
 set_opt () {
@@ -29,13 +31,26 @@ gen_lynxrc () {
 }
 
 main () {
-	if ! prepare_target "$conf"; then
-		exit 0
-	fi
-	mkdir -pv "$(dirname "$conf")"
-	gen_lynxrc
-	mv "$tmp" "$conf"
-	echo "Generated $(tilde "$conf")."
+	case "${1:-}" in
+	install)
+		require_tool lynx "$conf"
+		if ! prepare_target "$conf"; then
+			exit "$EXIT_SKIP"
+		fi
+		mkdir -pv "$(dirname "$conf")"
+		tmp="$(mktemp)"
+		gen_lynxrc
+		mv "$tmp" "$conf"
+		echo "Generated $(tilde "$conf")."
+		;;
+	uninstall)
+		remove_target "$conf" gen_lynxrc
+		;;
+	*)
+		gen_usage lynxrc.bash
+		exit "$EXIT_ERROR"
+		;;
+	esac
 }
 
-main
+main "$@"

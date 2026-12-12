@@ -5,7 +5,9 @@
 # symlink. This keeps the ripgrep settings under version control while the
 # file itself stays machine specific.
 #
-# Usage: ripgreprc.bash
+# The config is only generated when ripgrep (rg) is installed on this system.
+#
+# Usage: ripgreprc.bash install|uninstall
 
 # Stop on first error.
 set -e
@@ -13,9 +15,9 @@ set -e
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
-conf="${RIPGREPRC_PATH:-$HOME/.ripgreprc}"
-tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
+
+conf="${RIPGREPRC_PATH:-$HOME/.ripgreprc}"
 
 # add_opt writes one ripgrep setting in its native option syntax.
 add_opt () {
@@ -28,13 +30,26 @@ gen_ripgreprc () {
 }
 
 main () {
-	if ! prepare_target "$conf"; then
-		exit 0
-	fi
-	mkdir -pv "$(dirname "$conf")"
-	gen_ripgreprc
-	mv "$tmp" "$conf"
-	echo "Generated $(tilde "$conf")."
+	case "${1:-}" in
+	install)
+		require_tool rg "$conf"
+		if ! prepare_target "$conf"; then
+			exit "$EXIT_SKIP"
+		fi
+		mkdir -pv "$(dirname "$conf")"
+		tmp="$(mktemp)"
+		gen_ripgreprc
+		mv "$tmp" "$conf"
+		echo "Generated $(tilde "$conf")."
+		;;
+	uninstall)
+		remove_target "$conf" gen_ripgreprc
+		;;
+	*)
+		gen_usage ripgreprc.bash
+		exit "$EXIT_ERROR"
+		;;
+	esac
 }
 
-main
+main "$@"

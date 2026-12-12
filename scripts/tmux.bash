@@ -5,7 +5,9 @@
 # This keeps the tmux settings under version control while the file itself
 # stays machine specific.
 #
-# Usage: tmux.bash
+# The config is only generated when tmux is installed on this system.
+#
+# Usage: tmux.bash install|uninstall
 
 # Stop on first error.
 set -e
@@ -13,9 +15,9 @@ set -e
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
-conf="${TMUX_CONF_PATH:-$HOME/.tmux.conf}"
-tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
+
+conf="${TMUX_CONF_PATH:-$HOME/.tmux.conf}"
 
 # w writes one raw line to the config.
 w () {
@@ -102,13 +104,26 @@ gen_tmux () {
 }
 
 main () {
-	if ! prepare_target "$conf"; then
-		exit 0
-	fi
-	mkdir -pv "$(dirname "$conf")"
-	gen_tmux
-	mv "$tmp" "$conf"
-	echo "Generated $(tilde "$conf")."
+	case "${1:-}" in
+	install)
+		require_tool tmux "$conf"
+		if ! prepare_target "$conf"; then
+			exit "$EXIT_SKIP"
+		fi
+		mkdir -pv "$(dirname "$conf")"
+		tmp="$(mktemp)"
+		gen_tmux
+		mv "$tmp" "$conf"
+		echo "Generated $(tilde "$conf")."
+		;;
+	uninstall)
+		remove_target "$conf" gen_tmux
+		;;
+	*)
+		gen_usage tmux.bash
+		exit "$EXIT_ERROR"
+		;;
+	esac
 }
 
-main
+main "$@"

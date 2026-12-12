@@ -536,7 +536,7 @@ git clone https://github.com/manid2/zenrex.git ~/.zenrex
 2. Run the installer:
 ```bash
 cd ~/.zenrex
-./install
+./zenmoi install
 ```
 
 3. Reload your shell:
