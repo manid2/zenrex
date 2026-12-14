@@ -94,6 +94,10 @@ committing:
 ./zenmoi sync         # diff followed by apply
 ```
 
+You can edit configs on the machine and in the zenrex repo independently,
+syncing diffs only when explicitly requested—unlike symlinks, which prevented
+independent edits without disconnecting system configs from the repo.
+
 The changes of the generated configs are analyzed and applied where they
 can be mapped to their generator: git config keys update or add their
 `cfg` lines in `scripts/config/gitconfig.bash` (tool gated keys go into
@@ -113,8 +117,7 @@ zenmoi status # from any directory
 
 This installs only a launcher script to `~/.local/bin/zenmoi` that runs
 the zenmoi of the zenrex repo whose path is recorded in
-`${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`, the workspace itself is
-not installed by it.
+`${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`.
 
 The state store can be emptied to start a fresh install, the installed files
 are kept and the next `zenmoi install` records them again:

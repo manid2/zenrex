@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# zenmoi - installer of the zenrex workspace.
+# zenmoi - installer of the zenrex developer toolkit.
 #
 # Installs the components without any symlinks: the config files in
 # configs/ are copied into their destinations, the executables in bins/
@@ -312,30 +312,35 @@ csv_line () {
 # field is quoted, inner quotes are doubled.
 # Usage: csv_read <line>
 csv_read () {
-	local line="$1" f i n
+	local line="$1" f
 	fields=()
-	local parts=()
-	while IFS= read -r f; do
-		parts+=("$f")
-	done < <(printf '%s\n' "$line" | \
-		awk -v fs='","' 'BEGIN { FS = fs } { for (i = 1; i <= NF; i++) print $i }')
-	n=${#parts[@]}
-	if [ "$n" -eq 0 ]; then
+	if [ "$line" = '""' ]; then
+		fields=("")
 		return 0
 	fi
-	parts[0]="${parts[0]#\"}"
-	parts[n-1]="${parts[n-1]%\"}"
-	for ((i = 0; i < n; i++)); do
-		f="${parts[i]//\"\"/\"}"
-		fields+=("$f")
-	done
+	line="${line#\"}"
+	line="${line%\"}"
+	if [ -z "$line" ]; then
+		return 0
+	fi
+	# The records are read often, parse them in bash instead of spawning
+	# an awk per record.
+	while IFS= read -r f; do
+		fields+=("${f//\"\"/\"}")
+	done <<< "${line//\",\"/$'\n'}"
 }
 
-# Log an action to the state store log file.
+# Log an action to the state store log file. The actions of one run
+# share its start time, the log is informational.
 # Usage: log_action <message>
 log_action () {
-	mkdir -p "$state_dir"
-	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log_file"
+	if [ ! -d "$state_dir" ]; then
+		mkdir -p "$state_dir"
+	fi
+	if [ -z "${LOG_TS:-}" ]; then
+		LOG_TS="$(date '+%Y-%m-%d %H:%M:%S')"
+	fi
+	printf '%s %s\n' "$LOG_TS" "$*" >> "$log_file"
 }
 
 # Read the state records of previously installed files, migrating the
@@ -1196,8 +1201,6 @@ cmd_uninstall () {
 	state_data="$kept"
 	state_save
 
-	# The launcher of 'zenmoi self' is not a component of the workspace,
-	# it is kept so zenmoi stays available after an uninstall.
 	msg_ok "Uninstall complete, state saved in $(tilde "$state_file")."
 }
 

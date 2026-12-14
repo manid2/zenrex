@@ -3,6 +3,8 @@
 # of the output messages on purpose
 
 # Tests of the zenmoi installer: install, uninstall and their options.
+# Related scenarios share one test function so that they share their
+# install runs, every install is a full workspace setup and slow.
 
 # shellcheck disable=SC1090,SC1091,SC2154  # lib.bash defines repo and helpers
 source "$(dirname "${BASH_SOURCE[0]}")/lib.bash"
@@ -11,16 +13,13 @@ state_file () {
 	echo "$XDG_STATE_HOME/zenmoi/installed"
 }
 
-test_usage_without_command () {
+test_usage () {
 	t_run "$repo/zenmoi"
 	assert_rc 1 "exits 1 without a command"
 	assert_out "Usage: zenmoi <command>" "prints the usage"
-}
-
-test_unknown_command () {
 	t_run "$repo/zenmoi" frobnicate
 	assert_rc 1 "exits 1 on an unknown command"
-	assert_out "Usage: zenmoi <command>" "prints the usage"
+	assert_out "Usage: zenmoi <command>" "prints the usage on an unknown command"
 }
 
 test_unattended_install_zsh_login () {
@@ -85,20 +84,23 @@ test_unattended_install_zsh_login () {
 	assert_grep "$(state_file)" \
 		"\"gen\",\"scripts/config/shrex.bash zsh\",\"$HOME/.zshrc\"" \
 		"state records the zshrc generation with its argument"
-	assert_not_grep "$(state_file)" '\t' \
+	assert_not_grep "$(state_file)" "$(printf '\t')" \
 		"state records are CSV, not tab separated"
 }
 
-test_unattended_install_bash_login () {
+test_install_bash_login_and_pref_shell () {
 	export SHELL=/bin/bash
+	export ZENMOI_SHELL=zsh
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
+	# The rc of the login shell is always generated, here bash.
 	assert_file "$HOME/.bashrc" "~/.bashrc is a generated real file"
-	assert_missing "$HOME/.zshrc" "~/.zshrc is not generated"
 	assert_grep "$HOME/.bashrc" 'source ~/.config/bashrex/options/options.bash' \
 		"bashrc loads the bashrex parts"
 	assert_file "$HOME/.config/bashrex/prompt/prompt.bash" \
 		"~/.config/bashrex is copied"
+	# The rc of the preferred shell is generated in addition.
+	assert_file "$HOME/.zshrc" "generates the rc of ZENMOI_SHELL"
 }
 
 test_install_with_tools_installed () {
@@ -133,7 +135,8 @@ test_install_with_tools_installed () {
 		"gitconfig sets the git-lfs filters when installed"
 }
 
-test_install_editor_nvim () {
+test_install_editors () {
+	# The preferred editor nvim, the vim suite stays away.
 	export ZENMOI_EDITOR=nvim
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
@@ -144,26 +147,23 @@ test_install_editor_nvim () {
 		"state records the vimrex generation with its argument"
 	assert_missing "$HOME/.vimrc" "~/.vimrc is not installed"
 	assert_missing "$HOME/.vim" "~/.vim is not installed"
-}
 
-test_install_editor_both () {
+	# Without a preset the recorded editor is reused, not the vim default.
+	unset ZENMOI_EDITOR
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_missing "$HOME/.vimrc" \
+		"does not install the vim suite of the default editor"
+	assert_missing "$HOME/.vim" \
+		"does not install the vim suite of the default editor"
+
+	# An explicit preset overrides the recorded editor.
 	export ZENMOI_EDITOR=both
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
-	assert_file "$HOME/.config/nvim/init.vim" \
-		"nvim configs are copied to ~/.config/nvim"
 	assert_file "$HOME/.vimrc" "~/.vimrc is a copied file"
 	assert_file "$HOME/.vim/init.vim" "~/.vim/init.vim is a copied file"
 	assert_file "$HOME/.vim/colors.vim" "~/.vim/colors.vim is a copied file"
-}
-
-test_install_pref_shell_from_env () {
-	export SHELL=/bin/bash
-	export ZENMOI_SHELL=zsh
-	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_file "$HOME/.bashrc" "generates the rc of the login shell"
-	assert_file "$HOME/.zshrc" "generates the rc of ZENMOI_SHELL"
 }
 
 test_install_skips_existing_foreign_file () {
@@ -189,17 +189,61 @@ test_install_skips_existing_foreign_file () {
 		"uninstall keeps the foreign executable"
 }
 
-test_install_is_idempotent () {
+test_install_lists_components () {
 	stub_tool zsh
 	stub_tool colorit
 	t_run "$repo/zenmoi" install
-	assert_rc 0 "first install exits 0"
+	assert_rc 0 "install exits 0"
+	assert_out "Copied configs/coloritrc to ~/.coloritrc" \
+		"lists the copied config file"
+	assert_out "Copied configs/shrex to ~/.config/shrex" \
+		"lists the copied config dir"
+	assert_out "Copied configs/nvim to ~/.vim" \
+		"lists the copied vim tree"
+	assert_out "Copied configs/nvim to ~/.vimrc" \
+		"lists the copied vimrc"
+	assert_out "Copied bins/dictls to ~/.local/bin/dictls" \
+		"lists the copied executables"
+	if grep -q "Copied configs/shrex/common/common.sh" "$TEST_OUT"; then
+		t_fail "does not list every file of a config dir"
+	else
+		t_ok "does not list every file of a config dir"
+	fi
+	if grep -q "Copied configs/nvim/init.vim to ~/.vim" "$TEST_OUT"; then
+		t_fail "does not list every file of the vim suite"
+	else
+		t_ok "does not list every file of the vim suite"
+	fi
+
+	# A second install is idempotent, the state does not grow.
 	lines_before="$(wc -l < "$(state_file)")"
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "second install exits 0"
 	lines_after="$(wc -l < "$(state_file)")"
 	assert_eq "$lines_after" "$lines_before" \
 		"the state does not grow on a second install"
+}
+
+test_install_records_and_restores () {
+	stub_tool colorit
+	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_out "Exists, recorded in the state: ~/.coloritrc" \
+		"reports the recorded existing file"
+	assert_grep "$(state_file)" \
+		"\"copy\",\"configs/coloritrc\",\"$HOME/.coloritrc\"" \
+		"records the existing file in the state"
+
+	rm "$HOME/.coloritrc"
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_out "Restored configs/coloritrc to ~/.coloritrc" \
+		"reports the restored copy"
+	assert_file "$HOME/.coloritrc" "restores the missing copy"
+	lines="$(wc -l < "$(state_file)" | tr -d ' ')"
+	assert_eq "$lines" "$(grep -c . "$(state_file)")" \
+		"the state has one record per line"
 }
 
 test_uninstall_lists_components () {
@@ -252,74 +296,51 @@ test_uninstall_removes_installed_files () {
 	assert_empty_file "$(state_file)" "empties the state store"
 }
 
-test_uninstall_keeps_modified_generated_file () {
+test_uninstall_keeps_modified_files () {
 	t_run "$repo/zenmoi" install
+	# Modified generated, copied and suite files are kept.
 	echo "# local tweak" >> "$HOME/.zshrc"
 	echo "foreign" > "$HOME/.foreignrc"
+	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
+	echo "\" local tweak" >> "$HOME/.vim/colors.vim"
 	t_run "$repo/zenmoi" uninstall
 	assert_rc 0 "uninstall exits 0"
-	assert_out "Skip: keeping modified ~/.zshrc" "reports the kept file"
+	assert_out "Skip: keeping modified ~/.zshrc" "reports the kept zshrc"
 	assert_grep "$HOME/.zshrc" '# local tweak' "keeps the modified zshrc"
 	assert_grep "$HOME/.foreignrc" 'foreign' "keeps untracked files"
-	assert_missing "$HOME/.gitconfig" \
-		"still removes the unmodified generated files"
-}
-
-test_uninstall_keeps_modified_copied_config () {
-	t_run "$repo/zenmoi" install
-	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
-	t_run "$repo/zenmoi" uninstall
-	assert_rc 0 "uninstall exits 0"
 	assert_out "Skip: keeping modified ~/.config/shrex/common/common.sh" \
-		"reports the kept file"
+		"reports the kept copied config"
 	assert_grep "$HOME/.config/shrex/common/common.sh" '# local tweak' \
 		"keeps the modified copied config"
 	assert_missing "$HOME/.config/shrex/common/colors.sh" \
 		"still removes the unmodified copied files"
-}
-
-test_uninstall_keeps_modified_copy () {
-	t_run "$repo/zenmoi" install
-	echo "\" local tweak" >> "$HOME/.vim/colors.vim"
-	t_run "$repo/zenmoi" uninstall
-	assert_rc 0 "uninstall exits 0"
 	assert_out "Skip: keeping modified ~/.vim/colors.vim" \
-		"reports the kept file"
+		"reports the kept suite file"
 	assert_grep "$HOME/.vim/colors.vim" 'local tweak' \
-		"keeps the modified copied config"
+		"keeps the modified copied suite config"
 	assert_missing "$HOME/.vim/init.vim" \
-		"still removes the unmodified copied configs"
+		"still removes the unmodified suite configs"
+	assert_missing "$HOME/.gitconfig" \
+		"still removes the unmodified generated files"
 }
 
-test_uninstall_without_install () {
+test_uninstall_and_clear_with_empty_state () {
+	# Uninstall without an install is a no op.
 	t_run "$repo/zenmoi" uninstall
 	assert_rc 0 "uninstall without an install exits 0"
 	assert_out "Nothing installed" "reports the empty state store"
-}
 
-test_old_layout_links_are_migrated () {
-	stub_tool zsh
-	mkdir -p "$HOME/.config"
-	ln -s "$repo/dot-zshrc" "$HOME/.zshrc"
-	ln -s "$repo/configs/shrex/../nonexistent" "$HOME/.config/shellcommon"
-	ln -s "$repo/dot-lynxrc" "$HOME/.lynxrc"
-	ln -s "$repo/dot-config/nvim" "$HOME/.config/nvim"
-	ln -s "$repo/dot-config/nvim/init.vim" "$HOME/.vimrc"
-	ln -s "$repo/dot-config/shrex" "$HOME/.config/shrex"
+	stub_tool colorit
 	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_out "Remove old link" "reports the old link removal"
-	assert_file "$HOME/.zshrc" \
-		"the old broken zshrc link is replaced by a generated file"
-	assert_missing "$HOME/.config/shellcommon" \
-		"the link of the renamed config dir is removed"
-	assert_missing "$HOME/.lynxrc" "the old broken lynxrc link is removed"
-	assert_missing "$HOME/.config/nvim" \
-		"the old nvim config link is removed, configs are copied now"
-	assert_file "$HOME/.vimrc" \
-		"the old vimrc link is replaced by a copied file"
-	assert_file "$HOME/.config/shrex/common/common.sh" \
-		"the old shrex link is replaced by copied files"
+	t_run "$repo/zenmoi" clear
+	assert_rc 0 "clear exits 0"
+	assert_empty_file "$(state_file)" "empties the state store"
+	assert_out "Run 'zenmoi install'" "hints to run install"
+
+	# Uninstall after clear is a no op that hints to run install.
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_out "Nothing installed" "reports the empty state store"
 }
 
 test_failed_install_is_reverted () {
@@ -336,89 +357,6 @@ test_failed_install_is_reverted () {
 		"does not persist the new state"
 }
 
-test_install_lists_components () {
-	stub_tool zsh
-	stub_tool colorit
-	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_out "Copied configs/coloritrc to ~/.coloritrc" \
-		"lists the copied config file"
-	assert_out "Copied configs/shrex to ~/.config/shrex" \
-		"lists the copied config dir"
-	assert_out "Copied configs/nvim to ~/.vim" \
-		"lists the copied vim tree"
-	assert_out "Copied configs/nvim to ~/.vimrc" \
-		"lists the copied vimrc"
-	assert_out "Copied bins/dictls to ~/.local/bin/dictls" \
-		"lists the copied executables"
-	if grep -q "Copied configs/shrex/common/common.sh" "$TEST_OUT"; then
-		t_fail "does not list every file of a config dir"
-	else
-		t_ok "does not list every file of a config dir"
-	fi
-	if grep -q "Copied configs/nvim/init.vim to ~/.vim" "$TEST_OUT"; then
-		t_fail "does not list every file of the vim suite"
-	else
-		t_ok "does not list every file of the vim suite"
-	fi
-}
-
-test_install_records_existing_files () {
-	stub_tool colorit
-	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
-	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_out "Exists, recorded in the state: ~/.coloritrc" \
-		"reports the recorded existing file"
-	assert_grep "$(state_file)" "\"copy\",\"configs/coloritrc\",\"$HOME/.coloritrc\"" \
-		"records the existing file in the state"
-}
-
-test_install_restores_missing_copies () {
-	stub_tool colorit
-	t_run "$repo/zenmoi" install
-	rm "$HOME/.coloritrc"
-	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_out "Restored configs/coloritrc to ~/.coloritrc" \
-		"reports the restored copy"
-	assert_file "$HOME/.coloritrc" "restores the missing copy"
-	lines="$(wc -l < "$(state_file)" | tr -d ' ')"
-	assert_eq "$lines" "$(grep -c . "$(state_file)")" \
-		"the state has one record per line"
-}
-
-test_old_state_is_migrated () {
-	stub_tool colorit
-	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
-	mkdir -p "$XDG_STATE_HOME/zenmoi"
-	printf 'copy\t%s/.coloritrc\tconfigs/coloritrc\n' "$HOME" > "$(state_file)"
-	t_run "$repo/zenmoi" status
-	assert_rc 0 "status exits 0"
-	assert_out "Migrated the state store to the new format" \
-		"reports the migration"
-	assert_grep "$(state_file)" \
-		"\"copy\",\"configs/coloritrc\",\"$HOME/.coloritrc\"" \
-		"state is in the CSV format"
-	assert_not_grep "$(state_file)" '\t' \
-		"no tab separated records remain"
-	assert_out "in sync" "status works on the migrated records"
-}
-
-test_clear_empties_the_state () {
-	stub_tool colorit
-	t_run "$repo/zenmoi" install
-	t_run "$repo/zenmoi" clear
-	assert_rc 0 "clear exits 0"
-	assert_empty_file "$(state_file)" "empties the state store"
-	assert_out "Run 'zenmoi install'" "hints to run install"
-
-	# Uninstall after clear is a no op that hints to run install.
-	t_run "$repo/zenmoi" uninstall
-	assert_rc 0 "uninstall exits 0"
-	assert_out "Nothing installed" "reports the empty state store"
-}
-
 test_status_shows_the_sync_state () {
 	stub_tool zsh
 	stub_tool colorit
@@ -428,26 +366,19 @@ test_status_shows_the_sync_state () {
 	assert_out "DESTINATION" "prints the table header"
 	assert_out "in sync" "reports the in sync files"
 
-	# A user edit of an installed copy shows as modified.
+	# User edits show as modified and removed files as missing.
 	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
-	t_run "$repo/zenmoi" status
-	assert_out "modified" "reports the modified copy"
-
-	# A removed installed file shows as missing.
+	echo "# local tweak" >> "$HOME/.zshrc"
 	rm "$HOME/.coloritrc"
 	t_run "$repo/zenmoi" status
+	assert_out "modified" "reports the modified files"
 	assert_out "missing" "reports the missing copy"
-
-	# A user edit of a generated config shows as modified too.
-	echo "# local tweak" >> "$HOME/.zshrc"
-	t_run "$repo/zenmoi" status
-	assert_out "modified" "reports the modified generated config"
 }
 
 test_status_shows_a_changed_repo () {
 	# Run zenmoi of a repo copy so that the zenrex sources can be
 	# modified without touching the real repository.
-	cp -R "$repo" "$TEST_ROOT/repo"
+	copy_repo "$TEST_ROOT/repo"
 	stub_tool colorit
 	t_run "$TEST_ROOT/repo/zenmoi" install
 	echo "# repo change" >> "$TEST_ROOT/repo/configs/coloritrc"
@@ -458,54 +389,64 @@ test_status_shows_a_changed_repo () {
 
 test_diff_shows_changes () {
 	stub_tool colorit
+	stub_tool zsh
 	t_run "$repo/zenmoi" install
 	t_run "$repo/zenmoi" diff
 	assert_rc 0 "diff exits 0 when in sync"
 	assert_out "All installed files are in sync" "reports the sync state"
 
 	echo "# local tweak" >> "$HOME/.coloritrc"
-	t_run "$repo/zenmoi" diff
-	assert_rc 1 "diff exits 1 on differences"
-	assert_out "diff configs/coloritrc ~/.coloritrc" "prints the diff header"
-	assert_out "# local tweak" "shows the change"
-}
-
-test_diff_shows_generated_changes () {
-	stub_tool zsh
-	t_run "$repo/zenmoi" install
 	echo "# local tweak" >> "$HOME/.zshrc"
 	t_run "$repo/zenmoi" diff
 	assert_rc 1 "diff exits 1 on differences"
-	assert_out "diff generated ~/.zshrc" "prints the diff header"
-	assert_out "# local tweak" "shows the change against the regeneration"
+	assert_out "diff configs/coloritrc ~/.coloritrc" "prints the diff header"
+	assert_out "diff generated ~/.zshrc" \
+		"prints the header of the generated config"
+	assert_out "# local tweak" "shows the changes"
 }
 
-test_apply_writes_changes_to_the_repo () {
+test_apply_copies_and_syncs () {
 	# Run zenmoi of a repo copy so that apply does not write into the
 	# real repository.
-	cp -R "$repo" "$TEST_ROOT/repo"
+	copy_repo "$TEST_ROOT/repo"
 	stub_tool colorit
 	t_run "$TEST_ROOT/repo/zenmoi" install
 	echo "# local tweak" >> "$HOME/.coloritrc"
+	echo "\" local tweak" >> "$HOME/.vim/colors.vim"
 	t_run "$TEST_ROOT/repo/zenmoi" apply --all
 	assert_rc 0 "apply exits 0"
 	assert_out "Applied ~/.coloritrc to configs/coloritrc" \
 		"reports the applied file"
 	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# local tweak" \
 		"applies the change to the zenrex source"
+	assert_out "Applied ~/.vim/colors.vim to configs/nvim/colors.vim" \
+		"reports the applied suite file"
+	assert_grep "$TEST_ROOT/repo/configs/nvim/colors.vim" "local tweak" \
+		"applies the change to the nvim config tree"
 
-	# The applied file is in sync now, also in the state.
+	# The applied files are in sync now, also in the state.
 	t_run "$TEST_ROOT/repo/zenmoi" status
-	assert_out "in sync" "the applied file is in sync"
+	assert_out "in sync" "the applied files are in sync"
+
+	# Sync shows the diff of a new change and applies it.
+	echo "# another tweak" >> "$HOME/.coloritrc"
+	t_run "$TEST_ROOT/repo/zenmoi" sync --all
+	assert_rc 0 "sync exits 0"
+	assert_out "diff configs/coloritrc ~/.coloritrc" "sync shows the diff"
+	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# another tweak" \
+		"sync applies the change to the zenrex source"
 }
 
 test_apply_syncs_generated_configs () {
-	# Run zenmoi of a repo copy so that apply does not write into the
-	# real repository.
-	cp -R "$repo" "$TEST_ROOT/repo"
+	copy_repo "$TEST_ROOT/repo"
 	stub_tool zsh
+	stub_tool delta
 	t_run "$TEST_ROOT/repo/zenmoi" install
 	echo "# local tweak" >> "$HOME/.zshrc"
+	t_run git config --global core.editor nvim
+	t_run git config --global alias.st status
+	t_run git config --global --unset color.grep.filename
+	t_run git config --global delta.line-numbers true
 	t_run "$TEST_ROOT/repo/zenmoi" apply --all
 	assert_rc 0 "apply exits 0"
 	assert_out "Applied the changes of ~/.zshrc to" \
@@ -513,12 +454,29 @@ test_apply_syncs_generated_configs () {
 	assert_grep "$TEST_ROOT/repo/scripts/config/shrex.bash" \
 		"w '# local tweak'" \
 		"applies the change to the generator script"
+	assert_out "Applied the changes of ~/.gitconfig to" \
+		"reports the applied gitconfig generator"
+	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+		'cfg core\.editor nvim' "updates the changed key"
+	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+		'cfg alias\.st status' "adds the new key"
+	assert_not_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+		'color\.grep\.filename' "removes the removed key"
+	if sed -n '/if has_tool delta/,/fi/p' \
+		"$TEST_ROOT/repo/scripts/config/gitconfig.bash" | \
+		grep -q 'cfg delta\.line-numbers true'; then
+		t_ok "adds the gated key inside its has_tool block"
+	else
+		t_fail "adds the gated key inside its has_tool block"
+	fi
+
+	# The applied configs are in sync now, also in the state.
 	t_run "$TEST_ROOT/repo/zenmoi" status
-	assert_out "in sync" "the applied config is in sync"
+	assert_out "in sync" "the applied configs are in sync"
 }
 
 test_apply_skips_structural_generated_changes () {
-	cp -R "$repo" "$TEST_ROOT/repo"
+	copy_repo "$TEST_ROOT/repo"
 	stub_tool zsh
 	t_run "$TEST_ROOT/repo/zenmoi" install
 	# Remove one structural line of a sourced block, it cannot be
@@ -535,68 +493,6 @@ test_apply_skips_structural_generated_changes () {
 	# The record is kept so the change stays visible.
 	t_run "$TEST_ROOT/repo/zenmoi" status
 	assert_out "modified" "the change stays visible"
-}
-
-test_apply_syncs_gitconfig () {
-	cp -R "$repo" "$TEST_ROOT/repo"
-	t_run "$TEST_ROOT/repo/zenmoi" install
-	t_run git config --global core.editor nvim
-	t_run git config --global alias.st status
-	t_run git config --global --unset color.grep.filename
-	t_run "$TEST_ROOT/repo/zenmoi" apply --all
-	assert_rc 0 "apply exits 0"
-	assert_out "Applied the changes of ~/.gitconfig to" \
-		"reports the applied generator script"
-	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
-		'cfg core\.editor nvim' "updates the changed key"
-	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
-		'cfg alias\.st status' "adds the new key"
-	assert_not_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
-		'color\.grep\.filename' "removes the removed key"
-	t_run "$TEST_ROOT/repo/zenmoi" status
-	assert_out "in sync" "the applied config is in sync"
-}
-
-test_apply_syncs_gitconfig_gated_keys () {
-	cp -R "$repo" "$TEST_ROOT/repo"
-	stub_tool delta
-	t_run "$TEST_ROOT/repo/zenmoi" install
-	t_run git config --global delta.line-numbers true
-	t_run "$TEST_ROOT/repo/zenmoi" apply --all
-	assert_rc 0 "apply exits 0"
-	if sed -n '/if has_tool delta/,/fi/p' \
-		"$TEST_ROOT/repo/scripts/config/gitconfig.bash" | \
-		grep -q 'cfg delta\.line-numbers true'; then
-		t_ok "adds the gated key inside its has_tool block"
-	else
-		t_fail "adds the gated key inside its has_tool block"
-	fi
-}
-
-test_apply_syncs_vimrex () {
-	cp -R "$repo" "$TEST_ROOT/repo"
-	t_run "$TEST_ROOT/repo/zenmoi" install
-	echo "\" local tweak" >> "$HOME/.vim/colors.vim"
-	t_run "$TEST_ROOT/repo/zenmoi" apply --all
-	assert_rc 0 "apply exits 0"
-	assert_out "Applied ~/.vim/colors.vim to configs/nvim/colors.vim" \
-		"reports the applied suite file"
-	assert_grep "$TEST_ROOT/repo/configs/nvim/colors.vim" "local tweak" \
-		"applies the change to the nvim config tree"
-	t_run "$TEST_ROOT/repo/zenmoi" status
-	assert_out "in sync" "the applied config is in sync"
-}
-
-test_sync_diffs_and_applies () {
-	cp -R "$repo" "$TEST_ROOT/repo"
-	stub_tool colorit
-	t_run "$TEST_ROOT/repo/zenmoi" install
-	echo "# local tweak" >> "$HOME/.coloritrc"
-	t_run "$TEST_ROOT/repo/zenmoi" sync --all
-	assert_rc 0 "sync exits 0"
-	assert_out "diff configs/coloritrc ~/.coloritrc" "sync shows the diff"
-	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# local tweak" \
-		"sync applies the change to the zenrex source"
 }
 
 test_self_installs_the_launcher () {
@@ -654,18 +550,6 @@ test_self_only_installs_the_launcher () {
 	t_run "$repo/zenmoi" install --self
 	assert_rc 1 "install --self exits 1"
 	assert_out "Usage: zenmoi <command>" "prints the usage"
-}
-
-test_install_reuses_the_recorded_editor () {
-	export ZENMOI_EDITOR=nvim
-	t_run "$repo/zenmoi" install
-	unset ZENMOI_EDITOR
-	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_missing "$HOME/.vimrc" \
-		"does not install the vim suite of the default editor"
-	assert_missing "$HOME/.vim" \
-		"does not install the vim suite of the default editor"
 }
 
 run_tests

@@ -43,6 +43,15 @@ stub_tool () {
 	chmod +x "$TEST_ROOT/bin/$1"
 }
 
+# copy_repo <dest>: copy the repository for a test run of its zenmoi.
+# The .git and node_modules directories are not needed to run zenmoi and
+# copying them is slow, they hold most of the files of the repository.
+copy_repo () {
+	mkdir -p "$1"
+	(cd "$repo" && tar -cf - --exclude=.git --exclude=node_modules .) | \
+		(cd "$1" && tar -xf -)
+}
+
 # t_run <command...>: run a command unattended and record its exit code
 # and output in the test log.
 t_run () {
@@ -109,15 +118,6 @@ assert_file () {
 	fi
 }
 
-# assert_link <path> <description>: a symlink with an existing target.
-assert_link () {
-	if [ -L "$1" ] && [ -e "$1" ]; then
-		t_ok "$2"
-	else
-		t_fail "$2 (not a working link: $1)"
-	fi
-}
-
 assert_missing () {
 	if [ ! -e "$1" ] && [ ! -L "$1" ]; then
 		t_ok "$2"
@@ -163,17 +163,46 @@ cleanup_test_env () {
 }
 
 # run_tests runs all test_ functions of the sourcing script, each in a
-# fresh environment, and returns nonzero when an assertion failed.
+# fresh environment of its own, in parallel. Every test writes its report
+# to a log file, the logs are printed in order once all tests finished.
+# Returns nonzero when an assertion failed or a test crashed.
 run_tests () {
-	local fn
-	for fn in $(declare -F | awk '{ print $3 }' | grep '^test_' | sort); do
-		echo "-- $fn"
-		new_test_env ""
-		"$fn"
-		cleanup_test_env
+	local dir fn i ok_n fail_n total=0 failed=0 rc=0
+	local -a fns=() pids=()
+	while IFS= read -r fn; do
+		fns+=("$fn")
+	done < <(declare -F | awk '{ print $3 }' | grep '^test_' | sort)
+	dir="$(mktemp -d)"
+	for fn in "${fns[@]}"; do
+		# The subshell isolates the environment changes of the test, its
+		# exit code catches a crash that no assertion reports.
+		(
+			trap cleanup_test_env EXIT
+			echo "-- $fn"
+			new_test_env ""
+			"$fn"
+		) > "$dir/$fn.log" 2>&1 &
+		pids+=("$!")
 	done
-	echo "$tests_run assertions passed, $tests_failed failed"
-	if [ "$tests_failed" -eq 0 ]; then
+	for i in "${!pids[@]}"; do
+		if ! wait "${pids[i]}"; then
+			rc=1
+			if ! grep -q '^  FAIL - ' "$dir/${fns[i]}.log"; then
+				echo "  FAIL - ${fns[i]} exited without reporting" \
+					>> "$dir/${fns[i]}.log"
+			fi
+		fi
+	done
+	for fn in "${fns[@]}"; do
+		cat "$dir/$fn.log"
+		ok_n="$(grep -c '^  ok - ' "$dir/$fn.log")"
+		fail_n="$(grep -c '^  FAIL - ' "$dir/$fn.log")"
+		total=$((total + ok_n))
+		failed=$((failed + fail_n))
+	done
+	rm -rf "$dir"
+	echo "$total assertions passed, $failed failed"
+	if [ "$failed" -eq 0 ] && [ "$rc" -eq 0 ]; then
 		return 0
 	fi
 	return 1

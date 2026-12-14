@@ -1,16 +1,24 @@
 AGENTS.md
 =========
 
-Instructions for AI coding agents working on this repository.
+zenrex is a fast, portable, and modular developer environment toolkit: shell,
+editor and tool configs installed into `$HOME` as real file copies by `./zenmoi
+install`.
 
-zenrex is a portable command line workspace: shell, editor and tool
-configurations installed into `$HOME` with `./zenmoi install` and removed
-with `./zenmoi uninstall`. Keep changes small, scripted and lint clean.
+## Commands
+
+```bash
+# runs pre-commit checks
+pre-commit run --all-files
+
+# runs tests
+bash tests/run.bash
+```
 
 Layout
 ------
 
-* `zenmoi` - the workspace CLI with the commands `install`, `self`,
+* `zenmoi` - is the installer CLI with the commands `install`, `self`,
   `uninstall`, `clear`, `status`, `diff`, `apply [--all]` and `sync`. It
   tracks every installed file in its state store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed` as a CSV table
@@ -38,11 +46,9 @@ Rules
 -----
 
 * Nothing is symlinked at install time, every installed file is a real
-  file. Only the git config, the shell rc files and the vim/nvim configs
+  file. Only the git config, the shell rc files and the vim rc configs
   are __generated__ by the scripts in `scripts/config/`; all other
-  components are copied from `configs/` and `bins/`. To change a copied
-  configuration, edit it in `configs/`; to change a generated one, edit
-  its generator script; never hand edit files in `$HOME`.
+  components are copied from `configs/` and `bins/`.
 * Generator scripts take the commands `install`, `uninstall`, `list`,
   `diff` and `apply` and report with exit codes 0 (done), 1 (error) and
   2 (skipped). `list` prints the destination files with their repo
@@ -69,26 +75,3 @@ Rules
   `scripts/`. Follow the structure of the generator scripts in
   `scripts/config/` and share their helpers from
   `scripts/config/common.bash`.
-* Bash scripts must pass `shellcheck` and zsh scripts must pass `zsh-lint`
-  (<https://github.com/z-shell/zsh-lint>) as shellcheck does not support
-  zsh. Install it with
-  `go install github.com/z-shell/zsh-lint/cmd/zsh-lint@latest`. Markdown
-  files must pass `markdownlint`. Run `pre-commit run --all-files` (or
-  `npm run lint`) before committing; fix all findings.
-* Commit messages use an imperative one-line subject.
-
-Verification
-------------
-
-After changes, run:
-
-```bash
-pre-commit run --all-files
-bash -n zenmoi scripts/config/*.bash scripts/tools/*.bash
-bash tests/run.bash
-```
-
-The tests can also run in the ubuntu test container with
-`podman compose run --rm tests`, the CI uses the same `Containerfile`.
-
-Never push commits without the user verifying the changes locally first.

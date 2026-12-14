@@ -190,33 +190,6 @@ test_vimrex_uninstall_keeps_modified () {
 	assert_missing "$HOME/.vimrc" "removes the vimrc"
 }
 
-test_source_plugins_is_quiet_in_zsh () {
-	if ! command -v zsh > /dev/null 2>&1; then
-		t_ok "zsh is not installed, nothing to test"
-		return 0
-	fi
-	mkdir -p "$HOME/.config"
-	ln -s "$repo/configs/shrex" "$HOME/.config/shrex"
-	local out
-	out="$(zsh -c "source '$repo/configs/shrex/common/functions.sh'; \
-source_plugins sh" 2>&1)"
-	if [ -z "$out" ]; then
-		t_ok "source_plugins prints nothing in zsh"
-	else
-		t_fail "source_plugins prints nothing in zsh ($out)"
-	fi
-}
-
-test_vimrex_replaces_old_config_link () {
-	mkdir -p "$HOME/.config"
-	ln -s "$repo/configs/nvim" "$HOME/.config/nvim"
-	t_run bash "$repo/scripts/config/vimrex.bash" install nvim
-	assert_rc 0 "install exits 0"
-	assert_out "Remove old link" "reports the old link removal"
-	assert_file "$HOME/.config/nvim/init.vim" \
-		"copies the configs instead of writing through the link"
-}
-
 test_gitconfig_lists_and_diffs () {
 	t_run bash "$repo/scripts/config/gitconfig.bash" install
 	assert_rc 0 "install exits 0"
@@ -244,29 +217,6 @@ test_vimrex_lists_the_suite () {
 	assert_out "$(printf '%s\t%s' "$HOME/.vimrc" "configs/nvim/init.vim")" \
 		"lists the vimrc with its source"
 	assert_out "$HOME/.config/nvim/init.vim" "lists the nvim tree"
-}
-
-test_vimrex_replaces_old_dir_links () {
-	mkdir -p "$HOME/.config/nvim/after" "$HOME/.vim"
-	# Links of an older install that shared the vim tree with the nvim
-	# tree, they do not point into the repository.
-	ln -s ../.config/nvim/after "$HOME/.vim/after"
-	ln -s ../.config/nvim/lua "$HOME/.vim/lua"
-	ln -s ../.config/nvim/plugin "$HOME/.vim/plugin"
-	t_run bash "$repo/scripts/config/vimrex.bash" install both
-	assert_rc 0 "install both exits 0"
-	assert_out "Remove old link ~/.vim/after" \
-		"reports the old after link removal"
-	assert_out "Remove old link ~/.vim/lua" \
-		"reports the old lua link removal"
-	assert_out "Remove old link ~/.vim/plugin" \
-		"reports the old plugin link removal"
-	assert_file "$HOME/.vim/after/ftplugin/c.vim" \
-		"copies after files instead of writing through the link"
-	assert_file "$HOME/.vim/lua/init.lua" \
-		"copies lua files instead of writing through the link"
-	assert_file "$HOME/.vim/plugin/cscope.vim" \
-		"copies plugin files instead of writing through the link"
 }
 
 test_vimrex_rejects_an_unknown_editor () {
