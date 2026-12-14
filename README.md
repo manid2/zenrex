@@ -49,20 +49,23 @@ cd zenrex
 You can also install or uninstall individual components:
 
 ```bash
-scripts/tmux.bash install
-scripts/tmux.bash uninstall
-scripts/vimrex.bash install both
+scripts/config/gitconfig.bash install
+scripts/config/shrex.bash install zsh
+scripts/config/vimrex.bash install both
 ```
 
-The installer configures your shell, editor, and developer tools. It generates
-configuration files, copies them to config destinations, and symlinks the hand
-edited configurations `.coloritrc` and custom executables. Only configurations
-for available tools are installed.
+The installer configures your shell, editor, and developer tools. It copies
+the hand edited configurations from `configs/` into their destinations, the
+executables from `bins/` into `~/.local/bin` and generates the git, shell rc
+and editor configs with the scripts in `scripts/config/`. Nothing is
+symlinked, every installed file is a real file. A configuration is only
+installed when its tool is available, a missing tool is reported so it can
+be installed and the install run again.
 
 During interactive installation, choose your preferred shell (`bash` or
 `zsh`) and editor (`vim`, `nvim`, or `both`). For unattended installation,
-use defaults or preset preferences with `ZENMOI_SHELL`, `ZENMOI_EDITOR`,
-and `ZENMOI_SSH`. Existing files are never overwritten without permission.
+use defaults or preset preferences with `ZENMOI_SHELL` and `ZENMOI_EDITOR`.
+Existing files are never overwritten without permission.
 
 Installing and uninstalling is safe: an existing config is either kept or
 replaced with the user's permission, and a replaced file is backed up first.
@@ -70,6 +73,58 @@ The install saves the state of the installed files to the persistent data at
 `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed` and the uninstall reads
 this data to remove only the files installed by zenmoi. Modified
 configurations are preserved and failed installations are rolled back.
+
+The state store is a CSV table with one record per installed file and the
+columns: type, source, destination, source sha256, destination sha256,
+source timestamp and destination timestamp. The sha256 sums show whether an
+installed file was modified after the installation or whether its source
+changed in zenrex:
+
+```bash
+./zenmoi status # show the sync state of the installed files
+./zenmoi diff   # show the changes of the installed files
+```
+
+The installed configs are meant to be freely edited and adapted on each
+machine. Their changes can be applied back into the zenrex repo for
+committing:
+
+```bash
+./zenmoi apply        # apply the changes of the installed files to zenrex
+./zenmoi sync         # diff followed by apply
+```
+
+You can edit configs on the machine and in the zenrex repo independently,
+syncing diffs only when explicitly requested—unlike symlinks, which prevented
+independent edits without disconnecting system configs from the repo.
+
+The changes of the generated configs are analyzed and applied where they
+can be mapped to their generator: git config keys update or add their
+`cfg` lines in `scripts/config/gitconfig.bash` (tool gated keys go into
+their `has_tool` blocks, the git identity stays machine specific), vimrex
+suite files are copied back into `configs/nvim/` and added lines of the
+shell rc files become `w` calls in `scripts/config/shrex.bash`. Changes
+that cannot be mapped, e.g. structural edits of the sourced blocks, are
+listed for a manual apply. Every patched generator is verified to
+regenerate the config before it replaces the original.
+
+zenmoi can be installed for the local user so it can be run from anywhere:
+
+```bash
+./zenmoi self
+zenmoi status # from any directory
+```
+
+This installs only a launcher script to `~/.local/bin/zenmoi` that runs
+the zenmoi of the zenrex repo whose path is recorded in
+`${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`.
+
+The state store can be emptied to start a fresh install, the installed files
+are kept and the next `zenmoi install` records them again:
+
+```bash
+./zenmoi clear
+```
 
 ### Examples
 
@@ -85,15 +140,33 @@ Unattended install with preset preferences:
 ZENMOI_EDITOR=nvim ./zenmoi install < /dev/null
 ```
 
-macOS Support
--------------
+Developer Tools
+---------------
 
-macOS is supported with the GNU utilities from homebrew, the builtin BSD
-utilities are not used. Run `scripts/packages.bash` once to install them
-with homebrew and link `find`, `grep`, `install`, `make`, `readlink`,
-`realpath` and `sed` from the homebrew prefix over the builtin ones in
-`/usr/local/bin`. The tests in `tests/test_gnu_utils.bash` verify the
-required GNU behavior of these utilities.
+The scripts in `scripts/tools/` download developer tools and utilities,
+and setup their configurations, `zenmoi` installer can then run to further
+configure:
+
+- `scripts/tools/sys_packages.bash` — Install system packages with `apt` on
+  Linux and homebrew on macOS, must be run as root.
+- `scripts/tools/sys_setup.bash` — Setup system executables, e.g. copy
+  `tmxr` from `bins/` into `/usr/local/bin` when run as root, otherwise
+  into `~/.local/bin`.
+- `scripts/tools/downloads.bash` — Download developer tools and version
+  managers into user directories, e.g. vim-plug, tpm, nvm, rvm.
+- `scripts/tools/setup.bash` — Setup user configurations, e.g. install vim
+  and tmux plugins, link `fd`, `bat` and `fzf`, and generate uv shell
+  completions.
+
+macOS
+-----
+
+On macOS the GNU utilities from homebrew are preferred over the builtin BSD
+utilities. The g-prefixed GNU utilities from the homebrew prefix are
+symlinked over the builtin ones in `/usr/local/bin`, e.g.
+`/usr/local/bin/find -> /opt/homebrew/bin/gfind`, so they take precedence
+in `$PATH`. This is setup by `install_brew_packages` in
+`scripts/tools/packages.bash`.
 
 Tests
 -----

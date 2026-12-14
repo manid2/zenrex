@@ -29,8 +29,8 @@ cd ~/.zenrex
 
 An interactive install asks for your preferences, e.g. the preferred shell
 next to the login shell; an unattended install applies the defaults.
-Presets are available with the `ZENMOI_SHELL`, `ZENMOI_EDITOR` and
-`ZENMOI_SSH` environment variables.
+Presets are available with the `ZENMOI_SHELL` and `ZENMOI_EDITOR`
+environment variables.
 
 ### Git Shortcuts
 

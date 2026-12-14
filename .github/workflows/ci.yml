@@ -1,10 +1,20 @@
-# CI, runs the pre-commit lint checks first and then the test suite in
-# the ubuntu test container, the same as locally with:
+# CI runs the pre-commit checks and the test suite in parallel,
+# matching local runs of:
 #   pre-commit run --all-files
-#   podman compose run --rm tests
+#   bash test/run.bash # or podman compose run --rm tests
 name: ci
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -22,7 +32,6 @@ jobs:
         run: pre-commit run --all-files
 
   tests:
-    needs: lint
     runs-on: ubuntu-latest
     container: ubuntu:latest
     steps:

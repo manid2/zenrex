@@ -2,7 +2,7 @@
 
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" \
-	&& pwd)/../dot-config/shrex/plugins/lnr/lnr.plugin.sh"
+	&& pwd)/../../configs/shrex/plugins/lnr/lnr.plugin.sh"
 
 if [ ! -f ~/.local/share/nvim/plugged/vim-plug-setup-done ]; then
 	vim '+PlugInstall' '+qa'
@@ -21,10 +21,6 @@ install_bin () {
 	install -v -p -m 755 -D -t ~/.local/bin/ "$1"
 }
 
-install_config () {
-	install -v -p -m 644 "$1" -D -t "$2"
-}
-
 safe_link () {
 	if [ ! -L "$2" ] && [ ! -f "$2" ]; then
 		ln -s "$1" "$2"
@@ -32,14 +28,6 @@ safe_link () {
 }
 
 install_bin /usr/share/doc/git/contrib/git-jump/git-jump
-
-if [ "$XDG_CURRENT_DESKTOP" = "xfce" ]; then
-	install_config configs/xfce/local/share/xfce4/helpers/xtm.desktop \
-		~/.local/share/xfce4/helpers/
-
-	install_config configs/xfce/config/autostart/Terminal.desktop \
-		~/.config/autostart/
-fi
 
 if [ -f /usr/lib/git-core/git-sh-prompt ]; then
 	safe_link /usr/lib/git-core/git-sh-prompt ~/.local/lib/git-sh-prompt

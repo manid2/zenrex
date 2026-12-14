@@ -2,7 +2,7 @@ VIMREX: Vim and Neovim Features
 ===============================
 
 zenrex ships a hand-written vim and neovim configuration, installed as
-real files by `scripts/vimrex.bash`. Pick vim, nvim or both during
+real files by `scripts/config/vimrex.bash`. Pick vim, nvim or both during
 `./zenmoi install` (or preset with `ZENMOI_EDITOR`); the keymaps below
 work the same in both editors.
 
