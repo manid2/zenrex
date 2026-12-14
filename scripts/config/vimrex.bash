@@ -13,7 +13,13 @@
 # The uninstall command removes the files of the suite that were not
 # modified after installation, modified files are kept.
 #
-# Usage: vimrex.bash install|uninstall [vim|nvim|both]
+# The list command prints the destination files of the suite with their
+# repo source, the diff command shows their changes against a fresh
+# regeneration and the apply command copies the changed files back into
+# the nvim config tree of zenrex. The vim-plug manager is not applied,
+# it is downloaded by the tools setup and not part of zenrex.
+#
+# Usage: vimrex.bash install|uninstall|list|diff|apply [vim|nvim|both] [--all]
 
 # Stop on first error.
 set -e
@@ -266,7 +272,8 @@ install_plug () {
 }
 
 # uninstall_plug removes the copied vim-plug manager and the links of
-# older installs.
+# older installs. The autoload directory is removed when it is empty
+# after the manager, the suite files of the tree were removed before it.
 uninstall_plug () {
 	if [ -L "$vim_home/plugged" ]; then
 		echo "Removed $(tilde "$vim_home/plugged")."
@@ -277,6 +284,7 @@ uninstall_plug () {
 		echo "Removed $(tilde "$vim_home/autoload/plug.vim")."
 		rm "$vim_home/autoload/plug.vim"
 	fi
+	rmdir "$vim_home/autoload" 2> /dev/null || true
 }
 
 install_vimrex () {
@@ -335,25 +343,152 @@ uninstall_vimrex () {
 	esac
 }
 
+# list_dst_srcs prints the destination files of the suite with their
+# repo source, tab separated. The vim-plug manager has no source, it is
+# downloaded by the tools setup and not part of zenrex.
+# Usage: list_dst_srcs <editor>
+list_dst_srcs () {
+	local editor="$1" f
+
+	if [ "$editor" = "nvim" ] || [ "$editor" = "both" ]; then
+		while IFS= read -r f; do
+			printf '%s\t%s\n' "$nvim_home/$f" "configs/nvim/$f"
+		done < <(tree_files "$nvim_tree")
+	fi
+	if [ "$editor" = "vim" ] || [ "$editor" = "both" ]; then
+		printf '%s\t%s\n' "$HOME/.vimrc" "configs/nvim/init.vim"
+		while IFS= read -r f; do
+			printf '%s\t%s\n' "$vim_home/$f" "configs/nvim/$f"
+		done < <(tree_files "$nvim_tree")
+		if [ -f "$vim_home/autoload/plug.vim" ]; then
+			printf '%s\n' "$vim_home/autoload/plug.vim"
+		fi
+	fi
+}
+
+# regen_suite regenerates the suite into a mirror directory with the
+# home and config directories redirected into it, the data directory
+# stays real so that the vim-plug manager is found.
+# Usage: regen_suite <mirror> <editor>
+regen_suite () {
+	local mirror="$1" editor="$2"
+
+	rm -rf "$mirror"
+	mkdir -p "$mirror"
+	# shellcheck disable=SC2086
+	HOME="$mirror$HOME" XDG_CONFIG_HOME="$mirror$xdg_config" \
+		XDG_DATA_HOME="$xdg_data" bash "${BASH_SOURCE[0]}" install $editor \
+		< /dev/null > /dev/null 2>&1
+}
+
+# diff_suite shows the changes of the installed suite against a fresh
+# regeneration and exits 1 when they differ, like diff.
+# Usage: diff_suite <editor>
+diff_suite () {
+	local editor="$1" mirror dst src found=0
+
+	mirror="$(mktemp -d)"
+	if ! regen_suite "$mirror" "$editor"; then
+		echo "ERROR: could not regenerate the suite." >&2
+		rm -rf "$mirror"
+		exit "$EXIT_ERROR"
+	fi
+	while IFS=$'\t' read -r dst src; do
+		if [ ! -e "$dst" ]; then
+			echo "Missing: $(tilde "$dst")."
+			found=1
+			continue
+		fi
+		if cmp -s "$mirror$dst" "$dst"; then
+			continue
+		fi
+		echo "diff generated $(tilde "$dst")"
+		diff -u -L "generated/$(tilde "$dst")" -L "$(tilde "$dst")" \
+			"$mirror$dst" "$dst" || true
+		found=1
+	done < <(list_dst_srcs "$editor")
+	rm -rf "$mirror"
+	exit "$found"
+}
+
+# apply_suite copies the changed files of the installed suite back into
+# the nvim config tree of zenrex.
+# Usage: apply_suite <editor> <apply all>
+apply_suite () {
+	local editor="$1" all="$2"
+	local mirror dst src applied=0 skipped=0
+
+	mirror="$(mktemp -d)"
+	if ! regen_suite "$mirror" "$editor"; then
+		echo "ERROR: could not regenerate the suite." >&2
+		rm -rf "$mirror"
+		exit "$EXIT_ERROR"
+	fi
+	while IFS=$'\t' read -r dst src; do
+		[ -n "$dst" ] || continue
+		if [ -z "$src" ]; then
+			# The vim-plug manager, not part of zenrex.
+			continue
+		fi
+		if [ ! -f "$dst" ] || cmp -s "$mirror$dst" "$dst"; then
+			continue
+		fi
+		if [ "$all" -ne 1 ]; then
+			if [ ! -t 0 ]; then
+				echo "Skip: $(tilde "$dst"), run with --all to apply without asking."
+				skipped=1
+				continue
+			fi
+			if ! prompt_yes_no "Apply $(tilde "$dst") to $src?"; then
+				echo "Skip: keeping $src."
+				skipped=1
+				continue
+			fi
+		fi
+		cp "$dst" "$repo/$src"
+		echo "Applied $(tilde "$dst") to $src."
+		applied=1
+	done < <(list_dst_srcs "$editor")
+	rm -rf "$mirror"
+	if [ "$applied" -eq 0 ] && [ "$skipped" -eq 0 ]; then
+		echo "Only unmanaged files of the suite changed, nothing to apply."
+	fi
+	if [ "$skipped" -eq 1 ]; then
+		exit "$EXIT_SKIP"
+	fi
+	exit "$EXIT_OK"
+}
+
 usage () {
-	echo "Usage: vimrex.bash install|uninstall [vim|nvim|both]" >&2
+	echo "Usage: vimrex.bash install|uninstall|list|diff|apply" \
+		"[vim|nvim|both] [--all]" >&2
 }
 
 main () {
-	local cmd="${1:-}" editor="${2:-}"
+	local cmd="${1:-}" editor="" all=0 arg
 
-	if [ -z "$editor" ]; then
-		# Unattended default.
-		editor=vim
-	else
-		case "$editor" in
+	shift
+	for arg in "$@"; do
+		case "$arg" in
 		vim | nvim | both)
+			if [ -n "$editor" ]; then
+				usage
+				exit "$EXIT_ERROR"
+			fi
+			editor="$arg"
+			;;
+		--all)
+			all=1
 			;;
 		*)
 			usage
 			exit "$EXIT_ERROR"
 			;;
 		esac
+	done
+	if [ -z "$editor" ]; then
+		# Unattended default.
+		editor=vim
 	fi
 
 	case "$cmd" in
@@ -362,6 +497,15 @@ main () {
 		;;
 	uninstall)
 		uninstall_vimrex "$editor"
+		;;
+	list)
+		list_dst_srcs "$editor"
+		;;
+	diff)
+		diff_suite "$editor"
+		;;
+	apply)
+		apply_suite "$editor" "$all"
 		;;
 	*)
 		usage

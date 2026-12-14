@@ -10,15 +10,16 @@ with `./zenmoi uninstall`. Keep changes small, scripted and lint clean.
 Layout
 ------
 
-* `zenmoi` - the workspace CLI with the commands `install [--self]`,
+* `zenmoi` - the workspace CLI with the commands `install`, `self`,
   `uninstall`, `clear`, `status`, `diff`, `apply [--all]` and `sync`. It
   tracks every installed file in its state store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed` as a CSV table
   (type, source, destination, source sha256, destination sha256, source
-  timestamp, destination timestamp), caches the content of the generated
-  configs under `$XDG_CACHE_HOME/zenmoi/baseline` as their diff baseline
-  and records the zenrex repo path for the `~/.local/bin/zenmoi`
-  launcher in `${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`.
+  timestamp, destination timestamp) and records the zenrex repo path for
+  the `~/.local/bin/zenmoi` launcher in
+  `${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`. For the generated
+  configs it dispatches to the `list`, `diff` and `apply` commands of
+  their generator scripts.
 * `configs/` holds the component configurations that are copied verbatim
   into their destinations at install time, e.g. `configs/lynxrc` to
   `~/.lynxrc`, `configs/tmux.conf` to `~/.tmux.conf` and the shell suites
@@ -42,10 +43,15 @@ Rules
   components are copied from `configs/` and `bins/`. To change a copied
   configuration, edit it in `configs/`; to change a generated one, edit
   its generator script; never hand edit files in `$HOME`.
-* Generator scripts take the commands `install` and `uninstall` and report
-  with exit codes 0 (done), 1 (error) and 2 (skipped). A config is only
-  installed when its tool is available, e.g. `~/.lynxrc` only when `lynx`
-  is available, but the uninstall command always removes it.
+* Generator scripts take the commands `install`, `uninstall`, `list`,
+  `diff` and `apply` and report with exit codes 0 (done), 1 (error) and
+  2 (skipped). `list` prints the destination files with their repo
+  source, `diff` shows the changes against a fresh regeneration and
+  `apply` syncs the changes of an installed config back into the
+  generator script and its configs, verified against a regeneration.
+  A config is only installed when its tool is available, e.g.
+  `~/.lynxrc` only when `lynx` is available, but the uninstall command
+  always removes it.
 * An interactive install asks for preferences, e.g. the preferred shell
   next to the login shell and the preferred editor (vim, nvim or both);
   an unattended install applies the defaults, e.g. the login shell and
@@ -53,10 +59,12 @@ Rules
   `ZENMOI_SHELL` and `ZENMOI_EDITOR`.
 * The installed configs are meant to be edited on each machine:
   `zenmoi status` and `zenmoi diff` show their changes against the
-  zenrex sources, `zenmoi apply` copies the changes of copied files back
-  into the repo for committing. Changes of generated configs cannot be
-  applied automatically, they belong in the generator scripts or the
-  sourced config parts.
+  zenrex sources, `zenmoi apply` copies the changes back into the repo
+  for committing. The generators analyze the changes of their generated
+  configs and apply them to their scripts and configs where they can be
+  mapped, e.g. gitconfig keys to cfg lines and vimrex files back to
+  `configs/nvim/`; changes that cannot be mapped are reported for a
+  manual apply.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
   `scripts/`. Follow the structure of the generator scripts in
   `scripts/config/` and share their helpers from

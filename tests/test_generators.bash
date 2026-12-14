@@ -217,6 +217,35 @@ test_vimrex_replaces_old_config_link () {
 		"copies the configs instead of writing through the link"
 }
 
+test_gitconfig_lists_and_diffs () {
+	t_run bash "$repo/scripts/config/gitconfig.bash" install
+	assert_rc 0 "install exits 0"
+	t_run bash "$repo/scripts/config/gitconfig.bash" list
+	assert_rc 0 "list exits 0"
+	assert_out "$HOME/.gitconfig" "lists the config path"
+	t_run bash "$repo/scripts/config/gitconfig.bash" diff
+	assert_rc 0 "diff exits 0 when in sync"
+	git config --global core.editor nvim
+	t_run bash "$repo/scripts/config/gitconfig.bash" diff
+	assert_rc 1 "diff exits 1 on differences"
+	assert_out "diff generated ~/.gitconfig" "prints the diff header"
+	assert_out "editor = nvim" "shows the change"
+}
+
+test_shrex_lists_the_rc () {
+	t_run bash "$repo/scripts/config/shrex.bash" list zsh
+	assert_rc 0 "list exits 0"
+	assert_out "$HOME/.zshrc" "lists the rc path"
+}
+
+test_vimrex_lists_the_suite () {
+	t_run bash "$repo/scripts/config/vimrex.bash" list both
+	assert_rc 0 "list exits 0"
+	assert_out "$(printf '%s\t%s' "$HOME/.vimrc" "configs/nvim/init.vim")" \
+		"lists the vimrc with its source"
+	assert_out "$HOME/.config/nvim/init.vim" "lists the nvim tree"
+}
+
 test_vimrex_replaces_old_dir_links () {
 	mkdir -p "$HOME/.config/nvim/after" "$HOME/.vim"
 	# Links of an older install that shared the vim tree with the nvim

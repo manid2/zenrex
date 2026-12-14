@@ -90,25 +90,31 @@ machine. Their changes can be applied back into the zenrex repo for
 committing:
 
 ```bash
-./zenmoi apply        # apply the changes of the copied files to zenrex
+./zenmoi apply        # apply the changes of the installed files to zenrex
 ./zenmoi sync         # diff followed by apply
 ```
 
-Changes of the generated configs (`~/.bashrc`, `~/.zshrc`, `~/.gitconfig`
-and the vimrex suite) cannot be applied automatically, `zenmoi apply` lists
-them so they can be applied manually in the generator scripts in
-`scripts/config/` or in the sourced parts in `configs/`.
+The changes of the generated configs are analyzed and applied where they
+can be mapped to their generator: git config keys update or add their
+`cfg` lines in `scripts/config/gitconfig.bash` (tool gated keys go into
+their `has_tool` blocks, the git identity stays machine specific), vimrex
+suite files are copied back into `configs/nvim/` and added lines of the
+shell rc files become `w` calls in `scripts/config/shrex.bash`. Changes
+that cannot be mapped, e.g. structural edits of the sourced blocks, are
+listed for a manual apply. Every patched generator is verified to
+regenerate the config before it replaces the original.
 
 zenmoi can be installed for the local user so it can be run from anywhere:
 
 ```bash
-./zenmoi install --self
+./zenmoi self
 zenmoi status # from any directory
 ```
 
-This installs a launcher script to `~/.local/bin/zenmoi` that runs the
-zenmoi of the zenrex repo whose path is recorded in
-`${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`.
+This installs only a launcher script to `~/.local/bin/zenmoi` that runs
+the zenmoi of the zenrex repo whose path is recorded in
+`${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`, the workspace itself is
+not installed by it.
 
 The state store can be emptied to start a fresh install, the installed files
 are kept and the next `zenmoi install` records them again:

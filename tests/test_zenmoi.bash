@@ -202,10 +202,43 @@ test_install_is_idempotent () {
 		"the state does not grow on a second install"
 }
 
-test_uninstall_removes_installed_files () {
+test_uninstall_lists_components () {
 	stub_tool zsh
 	stub_tool colorit
 	t_run "$repo/zenmoi" install
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_out "Removed ~/.coloritrc" "lists the removed config file"
+	assert_out "Removed ~/.config/shrex" "lists the removed config dir"
+	assert_out "Removed ~/.vimrc" "lists the removed vimrc"
+	assert_out "Removed ~/.zshrc" "lists the removed zshrc"
+	if grep -q "Removed ~/.vim/colors.vim" "$TEST_OUT"; then
+		t_fail "does not list every file of the vim suite"
+	else
+		t_ok "does not list every file of the vim suite"
+	fi
+	if grep -q "Removed ~/.config/shrex/common/common.sh" "$TEST_OUT"; then
+		t_fail "does not list every file of a config dir"
+	else
+		t_ok "does not list every file of a config dir"
+	fi
+	if grep -q "Removed ~/.local/bin/zenmoi" "$TEST_OUT"; then
+		t_fail "does not list the launcher as a component"
+	else
+		t_ok "does not list the launcher as a component"
+	fi
+}
+
+test_uninstall_removes_installed_files () {
+	stub_tool zsh
+	stub_tool colorit
+	# The vim-plug manager is copied into the vim autoload directory,
+	# its removal must leave no empty directory behind.
+	mkdir -p "$XDG_DATA_HOME/nvim/site/autoload"
+	echo "# vim-plug" > "$XDG_DATA_HOME/nvim/site/autoload/plug.vim"
+	t_run "$repo/zenmoi" install
+	assert_file "$HOME/.vim/autoload/plug.vim" \
+		"copies the vim-plug manager"
 	t_run "$repo/zenmoi" uninstall
 	assert_rc 0 "uninstall exits 0"
 	assert_missing "$HOME/.zshrc" "removes the generated zshrc"
@@ -301,6 +334,33 @@ test_failed_install_is_reverted () {
 	assert_missing "$HOME/.coloritrc" "reverts the created copies"
 	assert_missing "$XDG_STATE_HOME/zenmoi/installed" \
 		"does not persist the new state"
+}
+
+test_install_lists_components () {
+	stub_tool zsh
+	stub_tool colorit
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_out "Copied configs/coloritrc to ~/.coloritrc" \
+		"lists the copied config file"
+	assert_out "Copied configs/shrex to ~/.config/shrex" \
+		"lists the copied config dir"
+	assert_out "Copied configs/nvim to ~/.vim" \
+		"lists the copied vim tree"
+	assert_out "Copied configs/nvim to ~/.vimrc" \
+		"lists the copied vimrc"
+	assert_out "Copied bins/dictls to ~/.local/bin/dictls" \
+		"lists the copied executables"
+	if grep -q "Copied configs/shrex/common/common.sh" "$TEST_OUT"; then
+		t_fail "does not list every file of a config dir"
+	else
+		t_ok "does not list every file of a config dir"
+	fi
+	if grep -q "Copied configs/nvim/init.vim to ~/.vim" "$TEST_OUT"; then
+		t_fail "does not list every file of the vim suite"
+	else
+		t_ok "does not list every file of the vim suite"
+	fi
 }
 
 test_install_records_existing_files () {
@@ -417,13 +477,7 @@ test_diff_shows_generated_changes () {
 	t_run "$repo/zenmoi" diff
 	assert_rc 1 "diff exits 1 on differences"
 	assert_out "diff generated ~/.zshrc" "prints the diff header"
-	assert_out "# local tweak" "shows the change against the baseline"
-
-	# A removed baseline is regenerated for the diff.
-	rm -rf "$XDG_CACHE_HOME/zenmoi/baseline"
-	t_run "$repo/zenmoi" diff
-	assert_rc 1 "diff exits 1 on differences"
-	assert_out "# local tweak" "regenerates the baseline for the diff"
+	assert_out "# local tweak" "shows the change against the regeneration"
 }
 
 test_apply_writes_changes_to_the_repo () {
@@ -445,14 +499,92 @@ test_apply_writes_changes_to_the_repo () {
 	assert_out "in sync" "the applied file is in sync"
 }
 
-test_apply_skips_generated_configs () {
+test_apply_syncs_generated_configs () {
+	# Run zenmoi of a repo copy so that apply does not write into the
+	# real repository.
+	cp -R "$repo" "$TEST_ROOT/repo"
 	stub_tool zsh
-	t_run "$repo/zenmoi" install
+	t_run "$TEST_ROOT/repo/zenmoi" install
 	echo "# local tweak" >> "$HOME/.zshrc"
-	t_run "$repo/zenmoi" apply --all
+	t_run "$TEST_ROOT/repo/zenmoi" apply --all
 	assert_rc 0 "apply exits 0"
-	assert_out "apply their edits manually" "hints to apply manually"
-	assert_out "~/.zshrc" "lists the changed generated config"
+	assert_out "Applied the changes of ~/.zshrc to" \
+		"reports the applied generator script"
+	assert_grep "$TEST_ROOT/repo/scripts/config/shrex.bash" \
+		"w '# local tweak'" \
+		"applies the change to the generator script"
+	t_run "$TEST_ROOT/repo/zenmoi" status
+	assert_out "in sync" "the applied config is in sync"
+}
+
+test_apply_skips_structural_generated_changes () {
+	cp -R "$repo" "$TEST_ROOT/repo"
+	stub_tool zsh
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	# Remove one structural line of a sourced block, it cannot be
+	# mapped back to the generator script.
+	grep -v "source ~/.config/shrex/common/common.sh" "$HOME/.zshrc" > \
+		"$HOME/.zshrc.new"
+	mv "$HOME/.zshrc.new" "$HOME/.zshrc"
+	t_run "$TEST_ROOT/repo/zenmoi" apply --all
+	assert_rc 0 "apply exits 0"
+	assert_out "need a manual apply" "reports the manual apply"
+	assert_grep "$TEST_ROOT/repo/scripts/config/shrex.bash" \
+		"source_part 'shell common settings'" \
+		"keeps the generator script unchanged"
+	# The record is kept so the change stays visible.
+	t_run "$TEST_ROOT/repo/zenmoi" status
+	assert_out "modified" "the change stays visible"
+}
+
+test_apply_syncs_gitconfig () {
+	cp -R "$repo" "$TEST_ROOT/repo"
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	t_run git config --global core.editor nvim
+	t_run git config --global alias.st status
+	t_run git config --global --unset color.grep.filename
+	t_run "$TEST_ROOT/repo/zenmoi" apply --all
+	assert_rc 0 "apply exits 0"
+	assert_out "Applied the changes of ~/.gitconfig to" \
+		"reports the applied generator script"
+	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+		'cfg core\.editor nvim' "updates the changed key"
+	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+		'cfg alias\.st status' "adds the new key"
+	assert_not_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+		'color\.grep\.filename' "removes the removed key"
+	t_run "$TEST_ROOT/repo/zenmoi" status
+	assert_out "in sync" "the applied config is in sync"
+}
+
+test_apply_syncs_gitconfig_gated_keys () {
+	cp -R "$repo" "$TEST_ROOT/repo"
+	stub_tool delta
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	t_run git config --global delta.line-numbers true
+	t_run "$TEST_ROOT/repo/zenmoi" apply --all
+	assert_rc 0 "apply exits 0"
+	if sed -n '/if has_tool delta/,/fi/p' \
+		"$TEST_ROOT/repo/scripts/config/gitconfig.bash" | \
+		grep -q 'cfg delta\.line-numbers true'; then
+		t_ok "adds the gated key inside its has_tool block"
+	else
+		t_fail "adds the gated key inside its has_tool block"
+	fi
+}
+
+test_apply_syncs_vimrex () {
+	cp -R "$repo" "$TEST_ROOT/repo"
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	echo "\" local tweak" >> "$HOME/.vim/colors.vim"
+	t_run "$TEST_ROOT/repo/zenmoi" apply --all
+	assert_rc 0 "apply exits 0"
+	assert_out "Applied ~/.vim/colors.vim to configs/nvim/colors.vim" \
+		"reports the applied suite file"
+	assert_grep "$TEST_ROOT/repo/configs/nvim/colors.vim" "local tweak" \
+		"applies the change to the nvim config tree"
+	t_run "$TEST_ROOT/repo/zenmoi" status
+	assert_out "in sync" "the applied config is in sync"
 }
 
 test_sync_diffs_and_applies () {
@@ -467,10 +599,11 @@ test_sync_diffs_and_applies () {
 		"sync applies the change to the zenrex source"
 }
 
-test_install_self () {
+test_self_installs_the_launcher () {
 	stub_tool zsh
-	t_run "$repo/zenmoi" install --self
-	assert_rc 0 "install --self exits 0"
+	t_run "$repo/zenmoi" install
+	t_run "$repo/zenmoi" self
+	assert_rc 0 "self exits 0"
 	assert_file "$HOME/.local/bin/zenmoi" "installs the launcher"
 	if [ -x "$HOME/.local/bin/zenmoi" ]; then
 		t_ok "the launcher is executable"
@@ -488,16 +621,51 @@ test_install_self () {
 	assert_rc 0 "the launcher runs zenmoi from anywhere"
 	assert_out "DESTINATION" "the launcher prints the status table"
 
-	# A second install keeps the launcher as is.
-	t_run "$repo/zenmoi" install --self
+	# A second self keeps the launcher as is.
+	t_run "$repo/zenmoi" self
 	assert_out "Exists, keeping ~/.local/bin/zenmoi" \
 		"keeps the installed launcher"
 
-	# Uninstall removes the launcher and the repo path.
+	# Uninstall keeps the launcher and the repo path, zenmoi is not a
+	# component of the workspace.
 	t_run "$repo/zenmoi" uninstall
 	assert_rc 0 "uninstall exits 0"
-	assert_missing "$HOME/.local/bin/zenmoi" "removes the launcher"
-	assert_missing "$XDG_STATE_HOME/zenmoi/repo" "removes the repo path"
+	assert_file "$HOME/.local/bin/zenmoi" "keeps the launcher"
+	assert_file "$XDG_STATE_HOME/zenmoi/repo" "keeps the repo path"
+
+	# The kept launcher can install the workspace again.
+	(
+		cd "$TEST_ROOT" || exit 1
+		t_run "$HOME/.local/bin/zenmoi" install
+	)
+	assert_rc 0 "the kept launcher installs again"
+}
+
+test_self_only_installs_the_launcher () {
+	t_run "$repo/zenmoi" self
+	assert_rc 0 "self exits 0"
+	assert_file "$HOME/.local/bin/zenmoi" "installs the launcher"
+	assert_missing "$HOME/.zshrc" "does not generate the rc files"
+	assert_missing "$HOME/.coloritrc" "does not copy the configs"
+	assert_missing "$(state_file)" "does not touch the state store"
+
+	# The old install --self form is rejected so it cannot be mistaken
+	# for a full install.
+	t_run "$repo/zenmoi" install --self
+	assert_rc 1 "install --self exits 1"
+	assert_out "Usage: zenmoi <command>" "prints the usage"
+}
+
+test_install_reuses_the_recorded_editor () {
+	export ZENMOI_EDITOR=nvim
+	t_run "$repo/zenmoi" install
+	unset ZENMOI_EDITOR
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_missing "$HOME/.vimrc" \
+		"does not install the vim suite of the default editor"
+	assert_missing "$HOME/.vim" \
+		"does not install the vim suite of the default editor"
 }
 
 run_tests

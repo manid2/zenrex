@@ -6,12 +6,19 @@
 # Every generator script supports the commands below:
 #   install   - generate the config into its destination path
 #   uninstall - remove the config when it was not modified after generation
+#   list      - print the destination files with their repo source, tab
+#               separated, so the installer can track them in its state
+#   diff      - show the changes of the config against a fresh
+#               regeneration, exits 1 when they differ like diff
+#   apply     - sync the changes of the config back into this script and
+#               its configs, verified against a regeneration
 #
 # The commands report their result with these exit codes so that the zenmoi
 # installer can track what was installed:
-#   0 - success, the config was generated or removed
+#   0 - success, the config was generated, removed or applied
 #   1 - error
-#   2 - skipped, e.g. the tool is not installed or the config already exists
+#   2 - skipped, e.g. the tool is not installed, the config already
+#       exists or the user declined the apply
 #
 # Usage: source common.bash
 
@@ -90,7 +97,7 @@ require_tool () {
 # Print the usage of a generator script.
 # Usage: gen_usage <script-name>
 gen_usage () {
-	echo "Usage: $1 install|uninstall" >&2
+	echo "Usage: $1 install|uninstall|list|diff|apply [--all]" >&2
 }
 
 # Prepare a config target for generation:
