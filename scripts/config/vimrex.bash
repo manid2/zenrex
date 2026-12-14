@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 
 # Install the vimrex editor suite for vim, nvim or both editors. The hand
-# written configs keep the nvim directory structure in dot-config/nvim:
+# written configs keep the nvim directory structure in configs/nvim:
 # - vim: copied to ~/.vim with init.vim copied as ~/.vimrc
 # - nvim: copied to ~/.config/nvim
-# - both: copied to ~/.config/nvim and the vim configs are linked to the
-#   nvim configs so that both editors share the same files
+# - both: copied to both directories, no file is symlinked so that each
+#   editor keeps its own copy and its own plugin directory
+#
+# Directory links of an older install that shared the vim and nvim trees,
+# e.g. ~/.vim/after -> ~/.config/nvim/after, are replaced by the copies.
 #
 # The uninstall command removes the files of the suite that were not
 # modified after installation, modified files are kept.
@@ -18,13 +21,13 @@ set -e
 # shellcheck disable=SC1090,SC1091
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.bash"
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 # XDG base directories, see the XDG Base Directory Specification.
 xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}"
 xdg_data="${XDG_DATA_HOME:-$HOME/.local/share}"
 
-nvim_tree="$repo/dot-config/nvim"
+nvim_tree="$repo/configs/nvim"
 nvim_home="$xdg_config/nvim"
 nvim_data="$xdg_data/nvim"
 vim_home="$HOME/.vim"
@@ -32,6 +35,12 @@ vim_home="$HOME/.vim"
 # tree_files prints the files of a tree relative to its root.
 tree_files () {
 	(cd "$1" && find . -type f | sed 's|^\./||' | sort)
+}
+
+# tree_dirs prints the directories of a tree relative to its root,
+# excluding the root itself.
+tree_dirs () {
+	(cd "$1" && find . -type d ! -path . | sed 's|^\./||' | sort)
 }
 
 # Check if a path is a symlink into this repository.
@@ -49,17 +58,6 @@ is_our_link () {
 		return 1
 		;;
 	esac
-}
-
-# Print a symlink target relative to the destination directory when
-# possible, else the absolute source path.
-rel_target () {
-	local rel
-	if rel="$(realpath --relative-to="$1" "$2" 2>/dev/null)"; then
-		echo "$rel"
-	else
-		echo "$2"
-	fi
 }
 
 # Prepare a destination path: remove a broken link or a link of an older
@@ -119,6 +117,48 @@ prepare_tree_root () {
 	return 1
 }
 
+# Prepare a destination directory inside a copied tree: an older install
+# linked the directories of the vim tree into the nvim config tree, e.g.
+# ~/.vim/after -> ~/.config/nvim/after. Remove such links so that the
+# copies do not write through them. Returns 1 to skip this tree.
+# Usage: prepare_dir <dst>
+prepare_dir () {
+	local dst="$1" resolved nvim_real
+
+	if [ ! -L "$dst" ]; then
+		return 0
+	fi
+	if [ ! -e "$dst" ]; then
+		# Broken link, remove it.
+		rm "$dst"
+		return 0
+	fi
+	# Canonicalize both paths, e.g. macOS resolves /var to /private/var
+	# so the link target and the nvim config dir have to be compared
+	# canonicalized to match.
+	resolved="$(readlink -f "$dst" 2> /dev/null || true)"
+	nvim_real="$(readlink -f "$nvim_home" 2> /dev/null || echo "$nvim_home")"
+	case "$resolved" in
+	"$nvim_home"/* | "$nvim_real"/*)
+		# Link of an older install that shared the nvim config tree.
+		echo "Remove old link $(tilde "$dst")."
+		rm "$dst"
+		return 0
+		;;
+	esac
+	if [ ! -t 0 ]; then
+		echo "Skip: $(tilde "$dst") is a link."
+		return 1
+	fi
+	if prompt_yes_no \
+		"$(tilde "$dst") is a link, remove it to install the copies?"; then
+		rm "$dst"
+		return 0
+	fi
+	echo "Skip: keeping $(tilde "$dst")."
+	return 1
+}
+
 # copy_file copies a file, existing identical content is kept as is.
 copy_file () {
 	local src="$1" dst="$2"
@@ -133,25 +173,6 @@ copy_file () {
 	mkdir -pv "$(dirname "$dst")"
 	cp "$src" "$dst"
 	echo "Copied $(tilde "$src") to $(tilde "$dst")."
-}
-
-# link_file links src to dst, an existing link to src is kept as is.
-link_file () {
-	local src="$1" dst="$2" resolved
-
-	resolved="$(readlink -f "$src" 2>/dev/null || true)"
-	if [ -n "$resolved" ] && \
-		[ "$resolved" = "$(readlink -f "$dst" 2>/dev/null || true)" ]; then
-		# Already installed, dst resolves to the same path as src e.g.
-		# through a link of an enclosing directory.
-		return 0
-	fi
-	if ! prepare_path "$dst"; then
-		return 0
-	fi
-	mkdir -pv "$(dirname "$dst")"
-	ln -s "$(rel_target "$(dirname "$dst")" "$src")" "$dst"
-	echo "Linked $(tilde "$src") to $(tilde "$dst")."
 }
 
 # remove_copy removes a copied file when it was not modified after the
@@ -176,38 +197,90 @@ remove_copy () {
 	echo "Skip: keeping modified $(tilde "$dst")."
 }
 
-# remove_link removes a link of this suite.
-remove_link () {
-	if [ -L "$1" ]; then
-		echo "Removed $(tilde "$1")."
-		rm "$1"
-	fi
-}
-
 # install_copies copies the config tree to a destination directory.
 install_copies () {
-	local dst_dir="$1" src
+	local dst_dir="$1" src dir
 
 	if ! prepare_tree_root "$dst_dir"; then
 		return 0
 	fi
+
+	# Replace the directory links of an older install with real
+	# directories so that the copies do not write through them.
+	while IFS= read -r dir; do
+		if ! prepare_dir "$dst_dir/$dir"; then
+			return 0
+		fi
+	done < <(tree_dirs "$nvim_tree")
+
 	while IFS= read -r src; do
 		copy_file "$nvim_tree/$src" "$dst_dir/$src"
 	done < <(tree_files "$nvim_tree")
 }
 
+# remove_empty_dirs removes the empty parent directories of a removed
+# copy, up to but not including the tree root and the home directory.
+# Usage: remove_empty_dirs <dir> <tree root>
+remove_empty_dirs () {
+	local dir="$1" root="$2"
+	while [ "$dir" != "$root" ] && [ "$dir" != "$HOME" ] && \
+		[ -d "$dir" ]; do
+		rmdir "$dir" 2> /dev/null || return 0
+		dir="$(dirname "$dir")"
+	done
+}
+
 # uninstall_copies removes the copied config tree of a destination
 # directory, modified files are kept.
 uninstall_copies () {
-	local dst_dir="$1" src
+	local dst_dir="$1" src dir
+
+	# Remove the directory links of an older install before the files so
+	# that the file removal does not remove through them.
+	while IFS= read -r dir; do
+		if [ -L "$dst_dir/$dir" ]; then
+			echo "Removed $(tilde "$dst_dir/$dir")."
+			rm "$dst_dir/$dir"
+		fi
+	done < <(tree_dirs "$nvim_tree")
 
 	while IFS= read -r src; do
 		remove_copy "$nvim_tree/$src" "$dst_dir/$src"
+		remove_empty_dirs "$(dirname "$dst_dir/$src")" "$dst_dir"
 	done < <(tree_files "$nvim_tree")
 }
 
+# install_plug copies the vim-plug manager from the nvim data directory
+# into the vim autoload directory and removes the plugin directory link
+# of an older install that shared the nvim plugins.
+install_plug () {
+	mkdir -pv "$vim_home/autoload"
+	if [ -L "$vim_home/plugged" ]; then
+		echo "Remove old link $(tilde "$vim_home/plugged")."
+		rm "$vim_home/plugged"
+	fi
+	if [ -f "$nvim_data/site/autoload/plug.vim" ]; then
+		copy_file "$nvim_data/site/autoload/plug.vim" \
+			"$vim_home/autoload/plug.vim"
+	fi
+}
+
+# uninstall_plug removes the copied vim-plug manager and the links of
+# older installs.
+uninstall_plug () {
+	if [ -L "$vim_home/plugged" ]; then
+		echo "Removed $(tilde "$vim_home/plugged")."
+		rm "$vim_home/plugged"
+	fi
+	if [ -L "$vim_home/autoload/plug.vim" ] || \
+		[ -f "$vim_home/autoload/plug.vim" ]; then
+		echo "Removed $(tilde "$vim_home/autoload/plug.vim")."
+		rm "$vim_home/autoload/plug.vim"
+	fi
+}
+
 install_vimrex () {
-	local editor="$1" src
+	local editor="$1"
 
 	# An older install linked the repository as the nvim config directory,
 	# remove the link so that the copied configs of the selected editor
@@ -223,80 +296,39 @@ install_vimrex () {
 	vim)
 		install_copies "$vim_home"
 		copy_file "$nvim_tree/init.vim" "$HOME/.vimrc"
+		install_plug
 		;;
 	nvim)
 		install_copies "$nvim_home"
 		;;
 	both)
 		install_copies "$nvim_home"
-
-		# Link the vim configs to the nvim configs so that both
-		# editors share the same files.
-		mkdir -pv "$vim_home/autoload"
-		link_file "$nvim_home/init.vim" "$HOME/.vimrc"
-		for src in "$nvim_home"/*; do
-			if [ ! -e "$src" ]; then
-				continue
-			fi
-			if [ "${src##*/}" = "autoload" ]; then
-				# Its contents are linked below, linking the
-				# directory itself would make the vim autoload
-				# paths resolve into the nvim configs.
-				continue
-			fi
-			link_file "$src" "$vim_home/${src##*/}"
-		done
-		for src in "$nvim_home"/autoload/*; do
-			if [ ! -e "$src" ]; then
-				continue
-			fi
-			link_file "$src" "$vim_home/autoload/${src##*/}"
-		done
+		install_copies "$vim_home"
+		copy_file "$nvim_tree/init.vim" "$HOME/.vimrc"
+		install_plug
 		;;
 	esac
-
-	# vim-plug is shared from the nvim data directory.
-	if [ "$editor" = "vim" ] || [ "$editor" = "both" ]; then
-		mkdir -pv "$vim_home/autoload" "$nvim_data/site/autoload" \
-			"$nvim_data/plugged"
-		link_file "$nvim_data/site/autoload/plug.vim" \
-			"$vim_home/autoload/plug.vim"
-		link_file "$nvim_data/plugged" "$vim_home/plugged"
-	fi
 }
 
 uninstall_vimrex () {
-	local editor="$1" src
+	local editor="$1"
 
 	case "$editor" in
 	vim)
 		uninstall_copies "$vim_home"
 		remove_copy "$nvim_tree/init.vim" "$HOME/.vimrc"
-		remove_link "$vim_home/autoload/plug.vim"
-		remove_link "$vim_home/plugged"
-		rmdir "$vim_home/autoload" "$vim_home" 2> /dev/null || true
+		uninstall_plug
+		rmdir "$vim_home" 2> /dev/null || true
 		;;
 	nvim)
 		uninstall_copies "$nvim_home"
 		rmdir "$nvim_home" 2> /dev/null || true
 		;;
 	both)
-		remove_link "$HOME/.vimrc"
-		for src in "$nvim_home"/*; do
-			if [ ! -e "$src" ] && [ ! -L "$src" ]; then
-				continue
-			fi
-			remove_link "$vim_home/${src##*/}"
-		done
-		for src in "$nvim_home"/autoload/*; do
-			if [ ! -e "$src" ] && [ ! -L "$src" ]; then
-				continue
-			fi
-			remove_link "$vim_home/autoload/${src##*/}"
-		done
-		remove_link "$vim_home/autoload/plug.vim"
-		remove_link "$vim_home/plugged"
-		rmdir "$vim_home/autoload" "$vim_home" 2> /dev/null || true
+		uninstall_copies "$vim_home"
+		remove_copy "$nvim_tree/init.vim" "$HOME/.vimrc"
+		uninstall_plug
+		rmdir "$vim_home" 2> /dev/null || true
 		uninstall_copies "$nvim_home"
 		rmdir "$nvim_home" 2> /dev/null || true
 		;;

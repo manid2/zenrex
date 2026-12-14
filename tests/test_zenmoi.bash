@@ -24,6 +24,8 @@ test_unknown_command () {
 }
 
 test_unattended_install_zsh_login () {
+	stub_tool zsh
+	stub_tool colorit
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
 
@@ -35,17 +37,30 @@ test_unattended_install_zsh_login () {
 	assert_grep "$HOME/.zshrc" 'source ~/.config/zshrex/options/options.zsh' \
 		"zshrc loads the zshrex parts"
 
-	# Symlinked hand written configs.
-	assert_link "$HOME/.coloritrc" "~/.coloritrc is linked"
-	assert_link "$HOME/.local/bin/dictls" "~/.local/bin/dictls is linked"
-	assert_link "$HOME/.config/shrex" "~/.config/shrex is linked"
-	assert_link "$HOME/.config/zshrex" "~/.config/zshrex is linked"
+	# Copied configs and executables, no file is symlinked.
+	assert_file "$HOME/.coloritrc" "~/.coloritrc is a copied file"
+	if cmp -s "$repo/configs/coloritrc" "$HOME/.coloritrc"; then
+		t_ok "~/.coloritrc matches configs/coloritrc"
+	else
+		t_fail "~/.coloritrc matches configs/coloritrc"
+	fi
+	assert_file "$HOME/.local/bin/dictls" "~/.local/bin/dictls is copied"
+	if [ -x "$HOME/.local/bin/dictls" ]; then
+		t_ok "~/.local/bin/dictls keeps the executable bit"
+	else
+		t_fail "~/.local/bin/dictls keeps the executable bit"
+	fi
+	assert_file "$HOME/.local/bin/tmxr" "~/.local/bin/tmxr is copied"
+	assert_file "$HOME/.config/shrex/common/common.sh" \
+		"~/.config/shrex is copied"
+	assert_file "$HOME/.config/zshrex/prompt/prompt.zsh" \
+		"~/.config/zshrex is copied"
 
 	# The default editor is vim, the configs are copied to ~/.vim.
 	assert_missing "$HOME/.config/nvim" "nvim configs are not installed"
 	assert_file "$HOME/.vimrc" "~/.vimrc is a copied file"
 	assert_file "$HOME/.vim/init.vim" "~/.vim/init.vim is a copied file"
-	if cmp -s "$repo/dot-config/nvim/init.vim" "$HOME/.vimrc"; then
+	if cmp -s "$repo/configs/nvim/init.vim" "$HOME/.vimrc"; then
 		t_ok "~/.vimrc is a copy of the nvim init.vim"
 	else
 		t_fail "~/.vimrc is a copy of the nvim init.vim"
@@ -59,15 +74,14 @@ test_unattended_install_zsh_login () {
 	# Tools are not installed so their configs are skipped.
 	assert_missing "$HOME/.quiltrc" "~/.quiltrc is skipped without quilt"
 	assert_missing "$HOME/.tmux.conf" "~/.tmux.conf is skipped without tmux"
-
-	# The ssh template defaults to not generated.
-	assert_missing "$HOME/.ssh/config" "ssh template is not generated"
+	assert_out "Skip: lynx is not installed, install it and run" \
+		"reports the missing lynx"
 
 	# The state store.
 	assert_file "$(state_file)" "the state file is created"
 	assert_grep "$(state_file)" \
-		"$(printf 'link\t%s/.coloritrc' "$HOME")" \
-		"state records the links"
+		"$(printf 'copy\t%s/.local/bin/dictls\tbins/dictls' "$HOME")" \
+		"state records the copies"
 	assert_grep "$(state_file)" \
 		"$(printf 'gen\t%s/.zshrc\tshrex.bash\tzsh' "$HOME")" \
 		"state records the zshrc generation with its argument"
@@ -81,6 +95,8 @@ test_unattended_install_bash_login () {
 	assert_missing "$HOME/.zshrc" "~/.zshrc is not generated"
 	assert_grep "$HOME/.bashrc" 'source ~/.config/bashrex/options/options.bash' \
 		"bashrc loads the bashrex parts"
+	assert_file "$HOME/.config/bashrex/prompt/prompt.bash" \
+		"~/.config/bashrex is copied"
 }
 
 test_install_with_tools_installed () {
@@ -88,14 +104,27 @@ test_install_with_tools_installed () {
 	stub_tool tmux
 	stub_tool lynx
 	stub_tool rg
+	stub_tool colorit
+	stub_tool mutt
+	stub_tool ranger
+	stub_tool tig
 	stub_tool delta
 	stub_tool git-lfs
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
-	assert_file "$HOME/.quiltrc" "~/.quiltrc is generated with quilt"
-	assert_file "$HOME/.tmux.conf" "~/.tmux.conf is generated with tmux"
-	assert_file "$HOME/.lynxrc" "~/.lynxrc is generated with lynx"
-	assert_file "$HOME/.ripgreprc" "~/.ripgreprc is generated with rg"
+	assert_file "$HOME/.quiltrc" "~/.quiltrc is copied with quilt"
+	assert_file "$HOME/.tmux.conf" "~/.tmux.conf is copied with tmux"
+	assert_file "$HOME/.lynxrc" "~/.lynxrc is copied with lynx"
+	assert_file "$HOME/.ripgreprc" "~/.ripgreprc is copied with rg"
+	assert_file "$HOME/.config/mutt/muttrc" "~/.config/mutt is copied with mutt"
+	assert_file "$HOME/.config/ranger/rc.conf" \
+		"~/.config/ranger is copied with ranger"
+	assert_file "$HOME/.config/tig/config" "~/.config/tig is copied with tig"
+	if cmp -s "$repo/configs/tmux.conf" "$HOME/.tmux.conf"; then
+		t_ok "~/.tmux.conf matches configs/tmux.conf"
+	else
+		t_fail "~/.tmux.conf matches configs/tmux.conf"
+	fi
 	assert_grep "$HOME/.gitconfig" 'pager = delta' \
 		"gitconfig uses the delta pager when installed"
 	assert_grep "$HOME/.gitconfig" 'filter "lfs"' \
@@ -121,12 +150,9 @@ test_install_editor_both () {
 	assert_rc 0 "install exits 0"
 	assert_file "$HOME/.config/nvim/init.vim" \
 		"nvim configs are copied to ~/.config/nvim"
-	assert_link "$HOME/.vimrc" \
-		"~/.vimrc is linked to the nvim init.vim"
-	assert_link "$HOME/.vim/init.vim" \
-		"~/.vim/init.vim is linked to the nvim configs"
-	assert_link "$HOME/.vim/colors.vim" \
-		"~/.vim/colors.vim is linked to the nvim configs"
+	assert_file "$HOME/.vimrc" "~/.vimrc is a copied file"
+	assert_file "$HOME/.vim/init.vim" "~/.vim/init.vim is a copied file"
+	assert_file "$HOME/.vim/colors.vim" "~/.vim/colors.vim is a copied file"
 }
 
 test_install_pref_shell_from_env () {
@@ -141,10 +167,14 @@ test_install_pref_shell_from_env () {
 test_install_skips_existing_foreign_file () {
 	export SHELL=/bin/bash
 	echo "# foreign bashrc" > "$HOME/.bashrc"
+	mkdir -p "$HOME/.local/bin"
+	echo "# foreign dictls" > "$HOME/.local/bin/dictls"
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "install still exits 0"
 	assert_out "Skip: ~/.bashrc already exists" \
 		"reports the skipped existing file"
+	assert_out "Skip: ~/.local/bin/dictls already exists" \
+		"reports the skipped existing executable"
 	assert_grep "$HOME/.bashrc" '# foreign bashrc' "keeps the foreign content"
 	assert_not_grep "$(state_file)" '\.bashrc' \
 		"does not record the skipped file in the state"
@@ -153,9 +183,13 @@ test_install_skips_existing_foreign_file () {
 	assert_rc 0 "uninstall exits 0"
 	assert_grep "$HOME/.bashrc" '# foreign bashrc' \
 		"uninstall keeps the foreign file"
+	assert_grep "$HOME/.local/bin/dictls" '# foreign dictls' \
+		"uninstall keeps the foreign executable"
 }
 
 test_install_is_idempotent () {
+	stub_tool zsh
+	stub_tool colorit
 	t_run "$repo/zenmoi" install
 	assert_rc 0 "first install exits 0"
 	lines_before="$(wc -l < "$(state_file)")"
@@ -167,16 +201,19 @@ test_install_is_idempotent () {
 }
 
 test_uninstall_removes_installed_files () {
+	stub_tool zsh
+	stub_tool colorit
 	t_run "$repo/zenmoi" install
 	t_run "$repo/zenmoi" uninstall
 	assert_rc 0 "uninstall exits 0"
 	assert_missing "$HOME/.zshrc" "removes the generated zshrc"
 	assert_missing "$HOME/.gitconfig" "removes the generated gitconfig"
-	assert_missing "$HOME/.coloritrc" "removes the linked coloritrc"
-	assert_missing "$HOME/.config/shrex" "removes the linked config dirs"
-	assert_missing "$HOME/.local/bin/dictls" "removes the linked executables"
+	assert_missing "$HOME/.coloritrc" "removes the copied coloritrc"
+	assert_missing "$HOME/.config/shrex" "removes the copied config dirs"
+	assert_missing "$HOME/.config/zshrex" "removes the copied zshrex dir"
+	assert_missing "$HOME/.local/bin/dictls" "removes the copied executables"
 	assert_missing "$HOME/.vimrc" "removes the copied vimrc"
-	assert_missing "$HOME/.vim/init.vim" "removes the copied vim configs"
+	assert_missing "$HOME/.vim" "removes the copied vim configs"
 	assert_empty_file "$(state_file)" "empties the state store"
 }
 
@@ -193,31 +230,17 @@ test_uninstall_keeps_modified_generated_file () {
 		"still removes the unmodified generated files"
 }
 
-test_uninstall_without_install () {
-	t_run "$repo/zenmoi" uninstall
-	assert_rc 0 "uninstall without an install exits 0"
-	assert_out "Nothing installed" "reports the empty state store"
-}
-
-test_old_layout_links_are_migrated () {
-	mkdir -p "$HOME/.config"
-	ln -s "$repo/dot-zshrc" "$HOME/.zshrc"
-	ln -s "$repo/dot-config/shellcommon" "$HOME/.config/shellcommon"
-	ln -s "$repo/dot-lynxrc" "$HOME/.lynxrc"
-	ln -s "$repo/dot-config/nvim" "$HOME/.config/nvim"
-	ln -s "$repo/dot-config/nvim/init.vim" "$HOME/.vimrc"
+test_uninstall_keeps_modified_copied_config () {
 	t_run "$repo/zenmoi" install
-	assert_rc 0 "install exits 0"
-	assert_out "Remove old link" "reports the old link removal"
-	assert_file "$HOME/.zshrc" \
-		"the old broken zshrc link is replaced by a generated file"
-	assert_missing "$HOME/.config/shellcommon" \
-		"the link of the renamed config dir is removed"
-	assert_missing "$HOME/.lynxrc" "the old broken lynxrc link is removed"
-	assert_missing "$HOME/.config/nvim" \
-		"the old nvim config link is removed, configs are copied now"
-	assert_file "$HOME/.vimrc" \
-		"the old vimrc link is replaced by a copied file"
+	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_out "Skip: keeping modified ~/.config/shrex/common/common.sh" \
+		"reports the kept file"
+	assert_grep "$HOME/.config/shrex/common/common.sh" '# local tweak' \
+		"keeps the modified copied config"
+	assert_missing "$HOME/.config/shrex/common/colors.sh" \
+		"still removes the unmodified copied files"
 }
 
 test_uninstall_keeps_modified_copy () {
@@ -233,15 +256,47 @@ test_uninstall_keeps_modified_copy () {
 		"still removes the unmodified copied configs"
 }
 
+test_uninstall_without_install () {
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall without an install exits 0"
+	assert_out "Nothing installed" "reports the empty state store"
+}
+
+test_old_layout_links_are_migrated () {
+	stub_tool zsh
+	mkdir -p "$HOME/.config"
+	ln -s "$repo/dot-zshrc" "$HOME/.zshrc"
+	ln -s "$repo/configs/shrex/../nonexistent" "$HOME/.config/shellcommon"
+	ln -s "$repo/dot-lynxrc" "$HOME/.lynxrc"
+	ln -s "$repo/dot-config/nvim" "$HOME/.config/nvim"
+	ln -s "$repo/dot-config/nvim/init.vim" "$HOME/.vimrc"
+	ln -s "$repo/dot-config/shrex" "$HOME/.config/shrex"
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_out "Remove old link" "reports the old link removal"
+	assert_file "$HOME/.zshrc" \
+		"the old broken zshrc link is replaced by a generated file"
+	assert_missing "$HOME/.config/shellcommon" \
+		"the link of the renamed config dir is removed"
+	assert_missing "$HOME/.lynxrc" "the old broken lynxrc link is removed"
+	assert_missing "$HOME/.config/nvim" \
+		"the old nvim config link is removed, configs are copied now"
+	assert_file "$HOME/.vimrc" \
+		"the old vimrc link is replaced by a copied file"
+	assert_file "$HOME/.config/shrex/common/common.sh" \
+		"the old shrex link is replaced by copied files"
+}
+
 test_failed_install_is_reverted () {
 	# Make the XDG config location a file so that the install fails after
-	# the first links are created.
+	# the first copies are created.
+	stub_tool colorit
 	touch "$XDG_CONFIG_HOME"
 	t_run "$repo/zenmoi" install
 	assert_rc 1 "install exits 1 on the failure"
 	assert_out "reverting the changes of this run" "reports the revert"
-	assert_missing "$HOME/.coloritrc" "reverts the created links"
-	assert_missing "$HOME/.local/bin/dictls" "reverts the created bin links"
+	assert_out "Reverted copy ~/.coloritrc" "reverts the created copies"
+	assert_missing "$HOME/.coloritrc" "reverts the created copies"
 	assert_missing "$XDG_STATE_HOME/zenmoi/installed" \
 		"does not persist the new state"
 }

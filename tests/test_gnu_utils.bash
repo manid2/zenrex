@@ -2,7 +2,7 @@
 
 # Tests that the utilities used by the scripts provide the required GNU
 # behavior. On macOS this is provided by the GNU utilities from homebrew
-# that scripts/packages.bash links over the builtin BSD utilities, the
+# that scripts/tools/packages.bash links over the builtin BSD utilities, the
 # builtin ones e.g. find do not support the used options.
 
 # shellcheck disable=SC1090,SC1091,SC2154  # lib.bash defines repo and helpers

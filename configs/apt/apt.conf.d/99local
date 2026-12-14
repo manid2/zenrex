@@ -1,2 +1,0 @@
-APT::Default-Release "testing";
-DPkg::options { "--force-confdef"; "--force-confnew"; }

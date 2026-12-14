@@ -13,36 +13,42 @@ Layout
 * `zenmoi` - install and uninstall the configurations, it tracks every
   installed file in its state store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`.
-* `dot-*` prefixed files at the root map to `$HOME` dotfiles, e.g.
-  `dot-coloritrc` to `~/.coloritrc` (remaining files are symlinked).
-* `dot-config/` maps to `$XDG_CONFIG_HOME` (default `~/.config`), with the
-  shell suites in `shrex` (common), `bashrex` (bash) and `zshrex` (zsh).
-  The `nvim` configs are hand written and installed as copies for the
-  selected editor by `scripts/vimrex.bash`.
-* `dot-local/bin/` maps to `~/.local/bin`.
-* `configs/` holds system level configurations that need root.
-* `scripts/` holds bash utility scripts, named after their tool, e.g.
-  `gitconfig.bash`.
+* `configs/` holds the component configurations that are copied verbatim
+  into their destinations at install time, e.g. `configs/lynxrc` to
+  `~/.lynxrc`, `configs/tmux.conf` to `~/.tmux.conf` and the shell suites
+  `shrex` (common), `bashrex` (bash) and `zshrex` (zsh) to
+  `$XDG_CONFIG_HOME` (default `~/.config`).
+* `bins/` holds the executables that are copied into `~/.local/bin`.
+* `scripts/config/` holds the config generator scripts:
+  `gitconfig.bash` (git config from the available tools),
+  `shrex.bash` (bash and zsh rc files) and `vimrex.bash` (vim and nvim
+  configs from `configs/nvim`), with their shared helpers in
+  `scripts/config/common.bash`.
+* `scripts/tools/` holds the scripts that download and setup developer
+  tools, packages and system environments, e.g. `downloads.bash`.
 
 Rules
 -----
 
-* Home configurations such as `~/.gitconfig`, `~/.zshrc` and `~/.tmux.conf`
-  are __generated__ by scripts in `scripts/` so they stay real files on each
-  machine, never symlinks. To change a configuration, edit its generator
-  script; do not hand edit files in `$HOME`.
+* Nothing is symlinked at install time, every installed file is a real
+  file. Only the git config, the shell rc files and the vim/nvim configs
+  are __generated__ by the scripts in `scripts/config/`; all other
+  components are copied from `configs/` and `bins/`. To change a copied
+  configuration, edit it in `configs/`; to change a generated one, edit
+  its generator script; never hand edit files in `$HOME`.
 * Generator scripts take the commands `install` and `uninstall` and report
   with exit codes 0 (done), 1 (error) and 2 (skipped). A config is only
-  generated when its tool is installed, e.g. `~/.quiltrc` only when `quilt`
+  installed when its tool is available, e.g. `~/.lynxrc` only when `lynx`
   is available, but the uninstall command always removes it.
 * An interactive install asks for preferences, e.g. the preferred shell
   next to the login shell and the preferred editor (vim, nvim or both);
   an unattended install applies the defaults, e.g. the login shell and
   vim. Preferences can be preset with the environment variables
-  `ZENMOI_SHELL`, `ZENMOI_EDITOR` and `ZENMOI_SSH`.
+  `ZENMOI_SHELL` and `ZENMOI_EDITOR`.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
-  `scripts/`. Follow the structure of the generator scripts in `scripts/`
-  and share their helpers from `scripts/common.bash`.
+  `scripts/`. Follow the structure of the generator scripts in
+  `scripts/config/` and share their helpers from
+  `scripts/config/common.bash`.
 * Bash scripts must pass `shellcheck` and zsh scripts must pass `zsh-lint`
   (<https://github.com/z-shell/zsh-lint>) as shellcheck does not support
   zsh. Install it with
@@ -58,7 +64,7 @@ After changes, run:
 
 ```bash
 pre-commit run --all-files
-bash -n zenmoi scripts/*.bash
+bash -n zenmoi scripts/config/*.bash scripts/tools/*.bash
 bash tests/run.bash
 ```
 
