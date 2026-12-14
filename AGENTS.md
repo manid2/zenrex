@@ -2,10 +2,11 @@ AGENTS.md
 =========
 
 zenrex is a fast, portable, and modular developer environment toolkit: shell,
-editor and tool configs installed into `$HOME` as real file copies by `./zenmoi
-install`.
+editor and tool configs installed into `$HOME` as real file copies by
+`./zenmoi install`.
 
-## Commands
+Commands
+---
 
 ```bash
 # runs pre-commit checks
