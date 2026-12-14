@@ -74,6 +74,49 @@ The install saves the state of the installed files to the persistent data at
 this data to remove only the files installed by zenmoi. Modified
 configurations are preserved and failed installations are rolled back.
 
+The state store is a CSV table with one record per installed file and the
+columns: type, source, destination, source sha256, destination sha256,
+source timestamp and destination timestamp. The sha256 sums show whether an
+installed file was modified after the installation or whether its source
+changed in zenrex:
+
+```bash
+./zenmoi status # show the sync state of the installed files
+./zenmoi diff   # show the changes of the installed files
+```
+
+The installed configs are meant to be freely edited and adapted on each
+machine. Their changes can be applied back into the zenrex repo for
+committing:
+
+```bash
+./zenmoi apply        # apply the changes of the copied files to zenrex
+./zenmoi sync         # diff followed by apply
+```
+
+Changes of the generated configs (`~/.bashrc`, `~/.zshrc`, `~/.gitconfig`
+and the vimrex suite) cannot be applied automatically, `zenmoi apply` lists
+them so they can be applied manually in the generator scripts in
+`scripts/config/` or in the sourced parts in `configs/`.
+
+zenmoi can be installed for the local user so it can be run from anywhere:
+
+```bash
+./zenmoi install --self
+zenmoi status # from any directory
+```
+
+This installs a launcher script to `~/.local/bin/zenmoi` that runs the
+zenmoi of the zenrex repo whose path is recorded in
+`${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`.
+
+The state store can be emptied to start a fresh install, the installed files
+are kept and the next `zenmoi install` records them again:
+
+```bash
+./zenmoi clear
+```
+
 ### Examples
 
 Unattended install applying the defaults, e.g. in a setup script:

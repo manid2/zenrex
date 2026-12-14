@@ -170,7 +170,7 @@ copy_file () {
 	if ! prepare_path "$dst"; then
 		return 0
 	fi
-	mkdir -pv "$(dirname "$dst")"
+	mkdir -p "$(dirname "$dst")"
 	cp "$src" "$dst"
 	echo "Copied $(tilde "$src") to $(tilde "$dst")."
 }
@@ -254,7 +254,7 @@ uninstall_copies () {
 # into the vim autoload directory and removes the plugin directory link
 # of an older install that shared the nvim plugins.
 install_plug () {
-	mkdir -pv "$vim_home/autoload"
+	mkdir -p "$vim_home/autoload"
 	if [ -L "$vim_home/plugged" ]; then
 		echo "Remove old link $(tilde "$vim_home/plugged")."
 		rm "$vim_home/plugged"

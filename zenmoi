@@ -14,10 +14,24 @@
 #
 # Only the files installed by zenmoi are ever removed on uninstall. Every
 # installed file is tracked in the state store at:
-#   ${XDG_STATE_HOME:-$HOME/.local/state}/zenmoi/installed
-# following the XDG Base Directory Specification.
+#   ${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed
+# as a CSV table with one record per line and the columns: type, source,
+# destination, source sha256, destination sha256, source timestamp and
+# destination timestamp. The sha256 sums let 'zenmoi status' show and
+# 'zenmoi diff' inspect whether an installed file was modified by the
+# user or its source was changed in zenrex, and 'zenmoi apply' copies
+# the user's changes of copied files back into the zenrex repo. Changes
+# of generated configs cannot be applied automatically, the user is
+# asked to apply them manually in the generator scripts. The content of
+# the generated configs is cached under the XDG cache dir as the
+# baseline of their diffs.
 #
-# Usage: zenmoi install|uninstall
+# 'zenmoi install --self' additionally installs a small launcher script
+# to ~/.local/bin/zenmoi that runs this script of the zenrex repo whose
+# path is recorded in ${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo, so
+# zenmoi can be run from anywhere.
+#
+# Usage: zenmoi install [--self]|uninstall|clear|status|diff|apply [--all]|sync
 
 # Stop on first error, revert the actions of this run on failure and let
 # the ERR trap fire within functions.
@@ -29,10 +43,14 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # XDG base directories, see the XDG Base Directory Specification.
 xdg_config="${XDG_CONFIG_HOME:-$HOME/.config}"
 xdg_state="${XDG_STATE_HOME:-$HOME/.local/state}"
+xdg_data="${XDG_DATA_HOME:-$HOME/.local/share}"
+xdg_cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 
 state_dir="$xdg_state/zenmoi"
 state_file="$state_dir/installed"
 log_file="$state_dir/log"
+repo_file="$state_dir/repo"
+baseline_root="$xdg_cache/zenmoi/baseline"
 
 # State records in memory, written to the state file only after all
 # actions of a run succeeded.
@@ -43,6 +61,60 @@ run_file="$(mktemp)"
 
 trap 'rm -f "$run_file"' EXIT
 trap 'revert_run' ERR
+
+# Colors of the messages, disabled when the output is not a terminal or
+# NO_COLOR is set, see https://no-color.org.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+	C_OK=$'\033[32m'
+	C_WARN=$'\033[33m'
+	C_ERR=$'\033[31m'
+	C_INFO=$'\033[36m'
+	C_BOLD=$'\033[1m'
+	C_OFF=$'\033[0m'
+else
+	C_OK=""
+	C_WARN=""
+	C_ERR=""
+	C_INFO=""
+	C_BOLD=""
+	C_OFF=""
+fi
+
+msg_ok () {
+	printf '%s%s%s\n' "$C_OK" "$*" "$C_OFF"
+}
+
+msg_warn () {
+	printf '%s%s%s\n' "$C_WARN" "$*" "$C_OFF"
+}
+
+msg_info () {
+	printf '%s%s%s\n' "$C_INFO" "$*" "$C_OFF"
+}
+
+msg_err () {
+	printf '%s%s%s\n' "$C_ERR" "$*" "$C_OFF" >&2
+}
+
+# The sha256 command of this system, Linux uses sha256sum and macOS
+# shasum.
+if command -v sha256sum > /dev/null 2>&1; then
+	SHA=(sha256sum)
+else
+	SHA=(shasum -a 256)
+fi
+
+# GNU stat uses '-c %Y' for the modification time, BSD stat '-f %m'.
+if stat -c %Y /dev/null > /dev/null 2>&1; then
+	MTIME=(stat -c %Y)
+else
+	MTIME=(stat -f %m)
+fi
+
+# GNU date supports '-d @epoch', BSD date needs '-r epoch'.
+if date --version > /dev/null 2>&1; then
+	DATE_IS_GNU=1
+fi
 
 # Print a path with $HOME shortened to '~'.
 tilde () {
@@ -101,13 +173,15 @@ login_shell () {
 }
 
 # Ask a preference question in an interactive install and print the
-# answer. An unattended install i.e. not interactive, applies the default
-# without asking.
+# answer, the available choices are shown next to the prompt. An
+# unattended install i.e. not interactive, applies the default without
+# asking.
 # Usage: ask_pref <prompt> <default> <answer> [<answer>...]
 ask_pref () {
 	local prompt="$1" default="$2"
 	shift 2
-	local valid="$*" reply
+	local valid="$*" reply choices
+	choices="[${*// /|}]"
 
 	if [ ! -t 0 ]; then
 		# Unattended install, apply the default.
@@ -115,7 +189,7 @@ ask_pref () {
 		return 0
 	fi
 	while true; do
-		if ! read -r -p "$prompt (default: $default): " reply; then
+		if ! read -r -p "$prompt $choices (default: $default): " reply; then
 			echo "$default"
 			return 0
 		fi
@@ -152,7 +226,7 @@ pref_or_ask () {
 			return 0
 			;;
 		*)
-			echo "WARN: invalid $env_name '$preset', using the default." >&2
+			msg_warn "WARN: invalid $env_name '$preset', using the default."
 			;;
 		esac
 	fi
@@ -168,53 +242,258 @@ backup_file () {
 	echo "Backed up $(tilde "$path") to $(tilde "$backup")."
 }
 
+# Print the sha256 of the standard input.
+sha256_stdin () {
+	local out
+	out="$("${SHA[@]}")"
+	echo "${out%% *}"
+}
+
+# Print the sha256 of a file.
+# Usage: file_sha256 <file>
+file_sha256 () {
+	local out
+	out="$("${SHA[@]}" < "$1")"
+	echo "${out%% *}"
+}
+
+# Print one sha256 over all the given files so that a change of any file
+# changes the result. Missing files are marked so that a removed file
+# changes the result too. The existing files are hashed with one call.
+# Usage: files_sha <file>...
+files_sha () {
+	local f line hashes="" lines="" idx=0
+	local existing=()
+
+	for f in "$@"; do
+		if [ -f "$f" ] && [ ! -L "$f" ]; then
+			existing+=("$f")
+		else
+			lines+="missing  $f"$'\n'
+		fi
+	done
+	if [ "${#existing[@]}" -gt 0 ]; then
+		# The hash command prints one '<sha>  <file>' line per file in
+		# the order of the arguments, read them back in that order.
+		hashes="$("${SHA[@]}" "${existing[@]}" 2> /dev/null || true)"
+		while IFS= read -r line; do
+			[ -n "$line" ] || continue
+			lines+="${line%% *}  ${existing[idx]}"$'\n'
+			idx=$((idx + 1))
+		done <<< "$hashes"
+	fi
+	printf '%s' "$lines" | sha256_stdin
+}
+
+# Print the modification time of a file as epoch seconds.
+# Usage: file_mtime <file>
+file_mtime () {
+	"${MTIME[@]}" "$1"
+}
+
+# Print an epoch timestamp as YYYY-MM-DD HH:MM in UTC.
+# Usage: fmt_ts <epoch>
+fmt_ts () {
+	if [ -n "${DATE_IS_GNU:-}" ]; then
+		date -u -d "@$1" '+%Y-%m-%d %H:%M'
+	else
+		date -u -r "$1" '+%Y-%m-%d %H:%M'
+	fi
+}
+
+# Print the fields of a CSV record quoted and comma separated.
+# Usage: csv_line <field>...
+csv_line () {
+	local out="" f
+	for f in "$@"; do
+		f="${f//\"/\"\"}"
+		out+="\"$f\","
+	done
+	printf '%s' "${out%,}"
+}
+
+# Read one CSV record of the state file into the fields array. Every
+# field is quoted, inner quotes are doubled.
+# Usage: csv_read <line>
+csv_read () {
+	local line="$1" f i n
+	fields=()
+	local parts=()
+	while IFS= read -r f; do
+		parts+=("$f")
+	done < <(printf '%s\n' "$line" | \
+		awk -v fs='","' 'BEGIN { FS = fs } { for (i = 1; i <= NF; i++) print $i }')
+	n=${#parts[@]}
+	if [ "$n" -eq 0 ]; then
+		return 0
+	fi
+	parts[0]="${parts[0]#\"}"
+	parts[n-1]="${parts[n-1]%\"}"
+	for ((i = 0; i < n; i++)); do
+		f="${parts[i]//\"\"/\"}"
+		fields+=("$f")
+	done
+}
+
 # Log an action to the state store log file.
 # Usage: log_action <message>
 log_action () {
-	mkdir -pv "$state_dir"
+	mkdir -p "$state_dir"
 	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log_file"
 }
 
-# Read the state records of previously installed files.
+# Read the state records of previously installed files, migrating the
+# records of the older tab separated format to the CSV format.
 state_load () {
-	if [ -f "$state_file" ]; then
-		state_data="$(cat "$state_file")"
-		# The command substitution strips the trailing newline, add it
-		# back so that appended records start on a new line.
-		if [ -n "$state_data" ]; then
-			state_data+=$'\n'
-		fi
+	state_data=""
+	if [ ! -f "$state_file" ]; then
+		return 0
 	fi
+	local line migrated=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		case "$line" in
+		*$'\t'*)
+			# Record of the older tab separated format.
+			migrate_old_record "$line"
+			migrated=1
+			;;
+		*)
+			state_data+="$line"$'\n'
+			;;
+		esac
+	done < "$state_file"
+	if [ "$migrated" -eq 1 ]; then
+		state_save
+		msg_info "Migrated the state store to the new format."
+	fi
+}
+
+# Migrate one record of the older tab separated format:
+#   <type> <tab> <target> <tab> <source or script> [<tab> <args>...]
+# Usage: migrate_old_record <line>
+migrate_old_record () {
+	local IFS=$'\t'
+	local -a f
+	read -r -a f <<< "$1"
+	local type="${f[0]}" target="${f[1]}"
+
+	case "$type" in
+	copy)
+		local src_rel="${f[2]}" src="$repo/${f[2]}"
+		if [ ! -f "$src" ] || [ ! -f "$target" ]; then
+			# The source or the installed file is gone, drop the record.
+			return 0
+		fi
+		state_add copy "$src_rel" "$target" "$(file_sha256 "$src")" \
+			"$(file_sha256 "$target")" "$(file_mtime "$src")" \
+			"$(file_mtime "$target")"
+		;;
+	gen)
+		local script="${f[2]}" args=""
+		if [ "${#f[@]}" -gt 3 ]; then
+			args="${f[*]:3}"
+		fi
+		migrate_gen_record "$target" "$script" "$args"
+		;;
+	*)
+		# Link records of older layouts, their links are removed by
+		# migrate_old_layout.
+		;;
+	esac
+}
+
+# Migrate one gen record of the older format, its baseline is
+# regenerated where possible, else recorded from the current files.
+# Usage: migrate_gen_record <target> <script> <args>
+migrate_gen_record () {
+	local target="$1" script="$2" args="$3"
+
+	if ! gen_regenerate "$target" "$script" "$args" > /dev/null 2>&1; then
+		local files=() f
+		while IFS= read -r f; do
+			files+=("$f")
+		done < <(gen_dst_paths "$target" "$script" "$argstr")
+		cache_baseline "$target" "${files[@]}"
+	fi
+	state_add gen "scripts/config/$script${args:+ $args}" "$target" \
+		"$(gen_src_sha "$script")" \
+		"$(gen_current_sha "$target" "$script" "$args")" \
+		"$(file_mtime "$repo/scripts/config/$script")" \
+		"$(file_mtime "$target")"
+}
+
+# Write the state records to the state file.
+state_save () {
+	mkdir -p "$state_dir"
+	local new="$state_file.new"
+	printf '%s' "$state_data" > "$new"
+	mv "$new" "$state_file"
+}
+
+# The fields of the state records are always quoted and the target paths
+# hold no commas or quotes, so the records can be split on '","' with one
+# awk call per lookup.
+state_awk () {
+	# shellcheck disable=SC2016
+	awk -F'","' -v t="$1" -v idx="$2" '
+		{
+			f = $3
+			gsub(/^"|"$/, "", f)
+			if (f == t) {
+				if (idx >= 0) {
+					v = $idx
+					gsub(/^"|"$/, "", v)
+					print v
+				}
+				found = 1
+				exit
+			}
+		}
+		END { exit !found }
+	' <<< "$state_data"
 }
 
 # Check if a target path is recorded in the state.
 # Usage: state_has <target>
 state_has () {
-	printf '%s\n' "$state_data" | \
-		awk -F '\t' -v t="$1" '$2 == t { found = 1 } END { exit !found }'
+	state_awk "$1" -1
 }
 
-# Add a record to the state. Any field after the target, e.g. the source
-# of a copy or the generator script and its arguments, is stored tab
-# separated.
-# Usage: state_add <type> <target> [<field>...]
+# Print one field of the record of a target path, e.g. 3 is the source
+# sha256. Returns 1 when the target is not recorded. The field index is
+# zero based like the fields array of csv_read.
+# Usage: state_field <target> <field index>
+state_field () {
+	state_awk "$1" $(($2 + 1))
+}
+
+# Add a record to the state.
+# Usage: state_add <type> <source> <destination> <src sha> <dst sha> <src ts> <dst ts>
 state_add () {
-	local type="$1" target="$2"
-	shift 2
-	state_data+="$type"$'\t'"$target"
-	if [ $# -gt 0 ]; then
-		local IFS=$'\t'
-		state_data+=$'\t'"$*"
-	fi
-	state_data+=$'\n'
+	state_data+="$(csv_line "$@")"$'\n'
 }
 
-# Write the state records to the state file.
-state_save () {
-	mkdir -pv "$state_dir"
-	local new="$state_file.new"
-	printf '%s' "$state_data" > "$new"
-	mv "$new" "$state_file"
+# Replace the record of a target path with the given fields.
+# Usage: state_replace <target> <type> <source> <destination> <src sha> <dst sha> <src ts> <dst ts>
+state_replace () {
+	local target="$1"
+	shift
+	local line out=""
+	while IFS= read -r line; do
+		# Skip the empty line the here string adds after the last
+		# record.
+		if [ -z "$line" ]; then
+			continue
+		fi
+		csv_read "$line"
+		if [ "${fields[2]}" = "$target" ]; then
+			out+="$(csv_line "$@")"$'\n'
+		else
+			out+="$line"$'\n'
+		fi
+	done <<< "$state_data"
+	state_data="$out"
 }
 
 # Print the input lines in reverse order.
@@ -244,22 +523,21 @@ revert_run () {
 		return 0
 	fi
 	trap - ERR
-	echo "ERROR: command failed, reverting the changes of this run."
+	msg_err "ERROR: command failed, reverting the changes of this run."
+	if [ ! -s "$run_file" ]; then
+		return 0
+	fi
 	local f script args
 	while IFS=$'\t' read -r -a f; do
 		case "${f[0]}" in
-		link)
-			echo "Reverted link $(tilde "${f[1]}")."
-			rm -f "${f[1]}"
-			;;
-		copy)
-			echo "Reverted copy $(tilde "${f[1]}")."
-			rm -f "${f[1]}"
-			;;
 		gen)
 			script="${f[2]}"
 			args=("${f[@]:3}")
 			bash "$repo/scripts/config/$script" uninstall "${args[@]}" || true
+			;;
+		*)
+			echo "Reverted ${f[0]} $(tilde "${f[1]}")."
+			rm -f "${f[1]}"
 			;;
 		esac
 	done < <(reverse_lines < "$run_file")
@@ -290,13 +568,179 @@ tree_files () {
 	(cd "$1" && find . -type f | sed 's|^\./||' | sort)
 }
 
+# Print the baseline cache directory of a gen record, the generated
+# files are mirrored below it at their destination paths.
+# Usage: baseline_dir <target>
+baseline_dir () {
+	local id="${1#/}"
+	echo "$baseline_root/${id//\//%}"
+}
+
+# Print the destination files of a generator run.
+# Usage: gen_dst_paths <target> <script> [<args>]
+gen_dst_paths () {
+	local target="$1" script="$2" argstr="$3" f
+
+	case "$script" in
+	vimrex.bash)
+		# The vimrex suite spans the vimrc, the vim tree, the nvim tree
+		# and the vim-plug manager of the vim autoload directory.
+		if [ "$argstr" = "nvim" ] || [ "$argstr" = "both" ]; then
+			while IFS= read -r f; do
+				echo "$xdg_config/nvim/$f"
+			done < <(tree_files "$repo/configs/nvim")
+		fi
+		if [ "$argstr" = "vim" ] || [ "$argstr" = "both" ]; then
+			echo "$HOME/.vimrc"
+			while IFS= read -r f; do
+				echo "$HOME/.vim/$f"
+			done < <(tree_files "$repo/configs/nvim")
+			if [ -f "$HOME/.vim/autoload/plug.vim" ]; then
+				echo "$HOME/.vim/autoload/plug.vim"
+			fi
+		fi
+		;;
+	*)
+		# The single file generators install exactly their target.
+		echo "$target"
+		;;
+	esac
+}
+
+# Print one sha256 over the sources of a generator: its script and, for
+# the vimrex suite, the nvim config tree that it copies.
+# Usage: gen_src_sha <script>
+gen_src_sha () {
+	local script="$1" f
+	local files=("$repo/scripts/config/$script")
+	if [ "$script" = "vimrex.bash" ]; then
+		while IFS= read -r f; do
+			files+=("$repo/configs/nvim/$f")
+		done < <(tree_files "$repo/configs/nvim")
+	fi
+	files_sha "${files[@]}"
+}
+
+# Print the current sha256 of the files a generator installed.
+# Usage: gen_current_sha <target> <script> [<args>]
+gen_current_sha () {
+	local target="$1" script="$2" argstr="$3" f
+	local files=()
+	# shellcheck disable=SC2086
+	while IFS= read -r f; do
+		files+=("$f")
+	done < <(gen_dst_paths "$target" "$script" $argstr)
+	files_sha "${files[@]}"
+}
+
+# Copy the generated files into the baseline cache of a gen record so
+# that later diffs can show the user's changes of them.
+# Usage: cache_baseline <target> <file>...
+cache_baseline () {
+	local target="$1"
+	shift
+	local f b
+	for f in "$@"; do
+		if [ -f "$f" ] && [ ! -L "$f" ]; then
+			b="$(baseline_dir "$target")$f"
+			mkdir -p "$(dirname "$b")"
+			cp "$f" "$b"
+		fi
+	done
+}
+
+# Print the destination paths that have a baseline copy.
+# Usage: gen_baseline_files <target>
+gen_baseline_files () {
+	local bdir
+	bdir="$(baseline_dir "$1")"
+	if [ ! -d "$bdir" ]; then
+		return 0
+	fi
+	(cd "$bdir" && find . -type f | sed 's|^\.||' | sort)
+}
+
+# Recreate the baseline of a gen record by running its generator with
+# the destinations redirected into the baseline cache. Generated configs
+# are assumed to only change by user edits on the same machine, so the
+# regenerated content is the pristine baseline. Returns 1 when the
+# generator cannot be run into the cache.
+# Usage: gen_regenerate <target> <script> [<args>]
+gen_regenerate () {
+	local target="$1" script="$2" argstr="$3"
+	local bdir btarget
+	bdir="$(baseline_dir "$target")"
+	btarget="$bdir$target"
+	rm -rf "$bdir"
+
+	case "$script" in
+	shrex.bash)
+		case "$argstr" in
+		bash)
+			BASHRC_PATH="$btarget" \
+				bash "$repo/scripts/config/shrex.bash" install bash < /dev/null
+			;;
+		zsh)
+			ZSHRC_PATH="$btarget" \
+				bash "$repo/scripts/config/shrex.bash" install zsh < /dev/null
+			;;
+		*)
+			return 1
+			;;
+		esac
+		;;
+	gitconfig.bash)
+		if [ ! -f "$target" ]; then
+			return 1
+		fi
+		mkdir -p "$(dirname "$btarget")"
+		# Seed the identity of the existing config, the generator
+		# preserves it when it replaces the file. Answer its prompts to
+		# create a new config with the identity and empty inputs.
+		cp "$target" "$btarget"
+		printf 'y\n\n\n' | \
+			GIT_CONFIG_GLOBAL="$btarget" \
+			bash "$repo/scripts/config/gitconfig.bash" install
+		rm -f "$btarget.bak."*
+		;;
+	vimrex.bash)
+		# Run the suite with the home and config directories redirected
+		# into the baseline cache, the data directory stays real so that
+		# the vim-plug manager is found.
+		# shellcheck disable=SC2086
+		HOME="$bdir$HOME" XDG_CONFIG_HOME="$bdir$xdg_config" \
+			XDG_DATA_HOME="$xdg_data" \
+			bash "$repo/scripts/config/vimrex.bash" install $argstr < /dev/null
+		;;
+	*)
+		return 1
+		;;
+	esac
+}
+
+# Set gen_script and gen_args from the source column of a gen record.
+# Usage: gen_split <source column>
+gen_split () {
+	local rest="${1#scripts/config/}"
+	if [[ "$rest" == *" "* ]]; then
+		gen_script="${rest%% *}"
+		gen_args="${rest#* }"
+	else
+		gen_script="$rest"
+		gen_args=""
+	fi
+}
+
 # Copy one file to its destination and record it in the state. An
-# existing file with the same content is kept as is, a link of an older
-# install is replaced by the copy and any other existing file is only
-# replaced after asking the user, else this file is skipped.
+# existing file with the same content is kept as is and only recorded,
+# a link of an older install is replaced by the copy and any other
+# existing file is only replaced after asking the user, else this file
+# is skipped. A recorded file that went missing is restored.
 # Usage: copy_file <src> <dst>
 copy_file () {
-	local src="$1" dst="$2" recorded=0
+	local src="$1" dst="$2"
+	local src_rel="${src#"$repo"/}"
+	local recorded=0
 
 	if state_has "$dst"; then
 		if [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "$src" "$dst"; then
@@ -309,9 +753,12 @@ copy_file () {
 	elif [ -f "$dst" ] && [ ! -L "$dst" ] && cmp -s "$src" "$dst"; then
 		# The same content is already present, e.g. from an install whose
 		# state was lost, only record it.
-		state_add copy "$dst" "${src#"$repo"/}"
+		state_add copy "$src_rel" "$dst" "$(file_sha256 "$src")" \
+			"$(file_sha256 "$dst")" "$(file_mtime "$src")" \
+			"$(file_mtime "$dst")"
 		printf 'copy\t%s\t%s\n' "$dst" "$src" >> "$run_file"
 		log_action "install copy $(tilde "$dst")"
+		msg_info "Exists, recorded in the state: $(tilde "$dst")."
 		return 0
 	fi
 
@@ -321,21 +768,30 @@ copy_file () {
 			# a copy.
 			rm "$dst"
 		elif [ ! -t 0 ]; then
-			echo "Skip: $(tilde "$dst") already exists."
+			msg_warn "Skip: $(tilde "$dst") already exists."
 			return 0
 		elif prompt_yes_no "$(tilde "$dst") already exists, replace it?"; then
 			backup_file "$dst"
 		else
-			echo "Skip: keeping existing $(tilde "$dst")."
+			msg_warn "Skip: keeping existing $(tilde "$dst")."
 			return 0
 		fi
 	fi
 
-	mkdir -pv "$(dirname "$dst")"
+	mkdir -p "$(dirname "$dst")"
 	cp "$src" "$dst"
-	echo "Copied $(tilde "$src") to $(tilde "$dst")."
-	if [ "$recorded" -eq 0 ]; then
-		state_add copy "$dst" "${src#"$repo"/}"
+	# The copy has the content of the source, hash it only once.
+	local sha ts
+	sha="$(file_sha256 "$src")"
+	ts="$(file_mtime "$src")"
+	if [ "$recorded" -eq 1 ]; then
+		msg_ok "Restored $src_rel to $(tilde "$dst")."
+		state_replace "$dst" copy "$src_rel" "$dst" "$sha" "$sha" \
+			"$ts" "$(file_mtime "$dst")"
+	else
+		msg_ok "Copied $src_rel to $(tilde "$dst")."
+		state_add copy "$src_rel" "$dst" "$sha" "$sha" \
+			"$ts" "$(file_mtime "$dst")"
 	fi
 	printf 'copy\t%s\t%s\n' "$dst" "$src" >> "$run_file"
 	log_action "install copy $(tilde "$dst")"
@@ -352,12 +808,12 @@ prepare_tree_root () {
 		return 0
 	fi
 	if is_our_link "$root" || [ ! -e "$root" ]; then
-		echo "Remove old link $(tilde "$root")."
+		msg_warn "Remove old link $(tilde "$root")."
 		rm "$root"
 		return 0
 	fi
 	if [ ! -t 0 ]; then
-		echo "Skip: $(tilde "$root") is a link."
+		msg_warn "Skip: $(tilde "$root") is a link."
 		return 1
 	fi
 	if prompt_yes_no \
@@ -365,7 +821,7 @@ prepare_tree_root () {
 		rm "$root"
 		return 0
 	fi
-	echo "Skip: keeping $(tilde "$root")."
+	msg_warn "Skip: keeping $(tilde "$root")."
 	return 1
 }
 
@@ -377,7 +833,7 @@ copy_item () {
 	local src="$repo/$1" dst="$2" tool="${3:-}" rel
 
 	if [ -n "$tool" ] && ! command -v "$tool" > /dev/null 2>&1; then
-		echo "Skip: $tool is not installed, install it and run" \
+		msg_warn "Skip: $tool is not installed, install it and run" \
 			"zenmoi install again."
 		return 0
 	fi
@@ -394,29 +850,69 @@ copy_item () {
 	fi
 }
 
-# Run a config generator script and record the generated file in the
+# Record a generator run in the state and cache its generated files as
+# the baseline of later diffs.
+# Usage: gen_record <target> <script> <args> <replace>
+gen_record () {
+	local target="$1" script="$2" argstr="$3" replace="$4"
+	local files=() f
+
+	while IFS= read -r f; do
+		files+=("$f")
+	done < <(gen_dst_paths "$target" "$script" "$argstr")
+	rm -rf "$(baseline_dir "$target")"
+	cache_baseline "$target" "${files[@]}"
+
+	if [ "$replace" -eq 1 ]; then
+		state_replace "$target" gen "scripts/config/$script${argstr:+ $argstr}" \
+			"$target" "$(gen_src_sha "$script")" \
+			"$(files_sha "${files[@]}")" \
+			"$(file_mtime "$repo/scripts/config/$script")" \
+			"$(file_mtime "$target")"
+	else
+		state_add gen "scripts/config/$script${argstr:+ $argstr}" \
+			"$target" "$(gen_src_sha "$script")" \
+			"$(files_sha "${files[@]}")" \
+			"$(file_mtime "$repo/scripts/config/$script")" \
+			"$(file_mtime "$target")"
+	fi
+}
+
+# Run a config generator script and record the generated config in the
 # state. Skips e.g. when the tool is not installed or the config exists.
+# A recorded config whose generator changed is generated again so that
+# the generator can offer the update.
 # Usage: gen_item <script> <target> [<script args>...]
 gen_item () {
 	local script="$1" target="$2" ret=0 recorded=0
 	shift 2
 	local args=("$@")
+	local args_str=""
+	if [ "${#args[@]}" -gt 0 ]; then
+		args_str="${args[*]}"
+	fi
+	local src_sha
+	src_sha="$(gen_src_sha "$script")"
 
 	if state_has "$target"; then
-		if [ -e "$target" ] || [ -L "$target" ]; then
-			# Already installed by zenmoi.
-			return 0
+		local old_src_sha=""
+		old_src_sha="$(state_field "$target" 3)" || true
+		if [ "$old_src_sha" = "$src_sha" ]; then
+			if [ -e "$target" ] || [ -L "$target" ]; then
+				# Already installed by an unchanged generator.
+				return 0
+			fi
 		fi
-		# Recorded but missing, generate it again without a new record.
+		# Recorded but missing, or the generator changed: run it again
+		# without a new record. It offers the update interactively and
+		# skips unattended when the config exists.
 		recorded=1
 	fi
 
 	bash "$repo/scripts/config/$script" install "${args[@]}" || ret=$?
 	case "$ret" in
 	0)
-		if [ "$recorded" -eq 0 ]; then
-			state_add gen "$target" "$script" "${args[@]}"
-		fi
+		gen_record "$target" "$script" "$args_str" "$recorded"
 		printf 'gen\t%s\t%s' "$target" "$script" >> "$run_file"
 		if [ "${#args[@]}" -gt 0 ]; then
 			printf '\t%s' "${args[@]}" >> "$run_file"
@@ -428,9 +924,60 @@ gen_item () {
 		# Skipped by the generator, do not record it in the state.
 		;;
 	*)
-		echo "WARN: $script install failed with exit code $ret."
+		msg_warn "WARN: $script install failed with exit code $ret."
 		;;
 	esac
+}
+
+# Install the launcher script that runs zenmoi of the recorded zenrex
+# repo, so zenmoi can be run from anywhere.
+install_self () {
+	local self="$HOME/.local/bin/zenmoi" tmp
+
+	mkdir -p "$HOME/.local/bin" "$state_dir"
+	printf '%s\n' "$repo" > "$repo_file"
+
+	tmp="$(mktemp)"
+	write_launcher > "$tmp"
+	if [ -f "$self" ] && cmp -s "$tmp" "$self"; then
+		rm -f "$tmp"
+		msg_info "Exists, keeping $(tilde "$self")."
+		return 0
+	fi
+	if [ -e "$self" ] || [ -L "$self" ]; then
+		if [ ! -t 0 ]; then
+			msg_warn "Skip: $(tilde "$self") already exists."
+			rm -f "$tmp"
+			return 0
+		fi
+		if prompt_yes_no "$(tilde "$self") already exists, replace it?"; then
+			backup_file "$self"
+		else
+			msg_warn "Skip: keeping existing $(tilde "$self")."
+			rm -f "$tmp"
+			return 0
+		fi
+	fi
+	mv "$tmp" "$self"
+	chmod +x "$self"
+	msg_ok "Installed $(tilde "$self"), zenmoi can be run from anywhere now."
+}
+
+# Print the launcher script installed by install_self.
+write_launcher () {
+	cat <<'EOF'
+#!/usr/bin/env bash
+
+# zenmoi launcher installed by 'zenmoi install --self', it runs the
+# zenmoi of the zenrex repo recorded in the state store.
+
+repo="$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/zenmoi/repo" 2> /dev/null)"
+if [ -z "$repo" ] || [ ! -f "$repo/zenmoi" ]; then
+	echo "ERROR: zenrex repo not found, run 'zenmoi install --self' from the repo." >&2
+	exit 1
+fi
+exec bash "$repo/zenmoi" "$@"
+EOF
 }
 
 # Remove the links of older install layouts that were renamed or removed.
@@ -446,13 +993,13 @@ migrate_old_layout () {
 			continue
 		fi
 		if is_our_link "$link" || [ ! -e "$link" ]; then
-			echo "Remove old link $(tilde "$link")."
+			msg_warn "Remove old link $(tilde "$link")."
 			rm "$link"
 		elif [ -t 0 ] && prompt_yes_no \
 			"$(tilde "$link") is an old install link, remove it?"; then
 			rm "$link"
 		else
-			echo "Skip: keeping old link $(tilde "$link")."
+			msg_warn "Skip: keeping old link $(tilde "$link")."
 		fi
 	done
 
@@ -461,7 +1008,7 @@ migrate_old_layout () {
 	for old in lynxrc quiltrc ripgreprc bashrc tmux.conf zshrc ssh/config; do
 		link="$HOME/.$old"
 		if [ -L "$link" ] && { is_our_link "$link" || [ ! -e "$link" ]; }; then
-			echo "Remove old link $(tilde "$link")."
+			msg_warn "Remove old link $(tilde "$link")."
 			rm "$link"
 		fi
 	done
@@ -489,7 +1036,7 @@ install_configs () {
 # Copy the executables from bins/ into ~/.local/bin.
 install_bins () {
 	local src
-	mkdir -pv "$HOME/.local/bin"
+	mkdir -p "$HOME/.local/bin"
 	for src in "$repo"/bins/*; do
 		if [ ! -f "$src" ]; then
 			continue
@@ -539,57 +1086,47 @@ cmd_install () {
 	install_bins
 	install_generated
 	state_save
-	echo "Install complete, state saved in $(tilde "$state_file")."
+	msg_ok "Install complete, state saved in $(tilde "$state_file")."
 }
 
 cmd_uninstall () {
 	state_load
 	if [ -z "$state_data" ]; then
-		echo "Nothing installed, the state store is empty."
+		msg_info "Nothing installed. Run 'zenmoi install' to install zenrex."
 		return 0
 	fi
 
 	# Remove in reverse order of the install. Only the files recorded in
 	# the state are removed, copied files and generator scripts keep
 	# configs that were modified after installation.
-	local kept="" line f target src script args ret
-	while IFS=$'\t' read -r line; do
-		IFS=$'\t' read -r -a f <<< "$line"
-		target="${f[1]}"
-		case "${f[0]}" in
-		link)
-			# Links of an older install layout.
-			if [ -L "$target" ]; then
-				echo "Removed $(tilde "$target")."
-				rm "$target"
-				log_action "uninstall link $(tilde "$target")"
-			elif [ -e "$target" ]; then
-				echo "Skip: keeping $(tilde "$target"), it is not a link."
-			fi
-			;;
+	local kept="" line type source target script argstr ret
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		target="${fields[2]}"
+		case "$type" in
 		copy)
 			ret=0
 			if [ -L "$target" ]; then
-				echo "Removed $(tilde "$target")."
+				msg_ok "Removed $(tilde "$target")."
 				rm "$target"
 				log_action "uninstall copy $(tilde "$target")"
 			elif [ ! -e "$target" ]; then
 				# Already gone, drop the record.
 				log_action "uninstall copy $(tilde "$target")"
 			elif [ -d "$target" ]; then
-				echo "Skip: keeping $(tilde "$target"), it is a directory."
+				msg_warn "Skip: keeping $(tilde "$target"), it is a directory."
 				ret=1
+			elif cmp -s "$repo/$source" "$target"; then
+				msg_ok "Removed $(tilde "$target")."
+				rm "$target"
+				remove_empty_dirs "$(dirname "$target")"
+				log_action "uninstall copy $(tilde "$target")"
 			else
-				src="$repo/${f[2]}"
-				if cmp -s "$src" "$target"; then
-					echo "Removed $(tilde "$target")."
-					rm "$target"
-					remove_empty_dirs "$(dirname "$target")"
-					log_action "uninstall copy $(tilde "$target")"
-				else
-					echo "Skip: keeping modified $(tilde "$target")."
-					ret=1
-				fi
+				msg_warn "Skip: keeping modified $(tilde "$target")."
+				ret=1
 			fi
 			if [ "$ret" -ne 0 ]; then
 				# Keep the record to retry later.
@@ -597,36 +1134,375 @@ cmd_uninstall () {
 			fi
 			;;
 		gen)
-			script="${f[2]}"
-			args=("${f[@]:3}")
+			gen_split "$source"
+			script="$gen_script"
+			argstr="$gen_args"
 			ret=0
-			bash "$repo/scripts/config/$script" uninstall "${args[@]}" || ret=$?
+			# shellcheck disable=SC2086
+			bash "$repo/scripts/config/$script" uninstall $argstr || ret=$?
 			if [ "$ret" -ne 0 ] && [ "$ret" -ne 2 ]; then
 				# Keep the record on unexpected errors to retry later.
 				kept+="$line"$'\n'
 			else
-				log_action "uninstall gen $(tilde "$target") $script"
+				log_action "uninstall gen $(tilde "$target") $script $argstr"
 			fi
 			;;
 		esac
-	done < <(printf '%s' "$state_data" | reverse_lines)
+	done <<< "$(printf '%s' "$state_data" | reverse_lines)"
 
 	state_data="$kept"
 	state_save
-	echo "Uninstall complete, state saved in $(tilde "$state_file")."
+
+	# Remove the launcher and the baselines of a self install, they are
+	# meaningless without the install state.
+	if [ -f "$repo_file" ]; then
+		if [ -f "$HOME/.local/bin/zenmoi" ]; then
+			msg_ok "Removed $(tilde "$HOME/.local/bin/zenmoi")."
+		fi
+		rm -f "$HOME/.local/bin/zenmoi" "$repo_file"
+	fi
+	rm -rf "$baseline_root"
+	msg_ok "Uninstall complete, state saved in $(tilde "$state_file")."
+}
+
+cmd_clear () {
+	if [ -f "$state_file" ]; then
+		printf '' > "$state_file"
+		msg_ok "Cleared the state store $(tilde "$state_file")."
+	else
+		msg_info "Nothing to clear, the state store is empty."
+	fi
+	msg_info "Run 'zenmoi install' to record a fresh install."
+}
+
+# Print the sync state of a copied file by comparing the current shas
+# with the recorded ones.
+# Usage: copy_status <source> <dst> <recorded src sha> <recorded dst sha>
+copy_status () {
+	local source="$1" dst="$2" rsrc="$3" rdst="$4"
+	local cur_src cur_dst
+
+	if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+		echo "missing"
+		return 0
+	fi
+	cur_src="$(file_sha256 "$repo/$source" 2> /dev/null || echo '-')"
+	cur_dst="$(file_sha256 "$dst" 2> /dev/null || echo '-')"
+	if [ "$cur_dst" = "$cur_src" ]; then
+		echo "in sync"
+	elif [ "$cur_src" != "$rsrc" ] && [ "$cur_dst" = "$rdst" ]; then
+		echo "repo changed"
+	elif [ "$cur_src" = "$rsrc" ] && [ "$cur_dst" != "$rdst" ]; then
+		echo "modified"
+	else
+		echo "diverged"
+	fi
+}
+
+# Print the sync state of a generated config by comparing the current
+# shas with the recorded ones.
+# Usage: gen_status <target> <source> <recorded src sha> <recorded dst sha>
+gen_status () {
+	local target="$1" source="$2" rsrc="$3" rdst="$4"
+	local script args cur_src cur_dst
+
+	if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+		echo "missing"
+		return 0
+	fi
+	gen_split "$source"
+	cur_src="$(gen_src_sha "$gen_script")"
+	cur_dst="$(gen_current_sha "$target" "$gen_script" "$gen_args")"
+	if [ "$cur_dst" != "$rdst" ] && [ "$cur_src" != "$rsrc" ]; then
+		echo "diverged"
+	elif [ "$cur_dst" != "$rdst" ]; then
+		echo "modified"
+	elif [ "$cur_src" != "$rsrc" ]; then
+		echo "generator changed"
+	else
+		echo "in sync"
+	fi
+}
+
+cmd_status () {
+	state_load
+	if [ -z "$state_data" ]; then
+		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
+		return 0
+	fi
+
+	printf '%s%s%s\n' "$C_BOLD" "$(printf '%-5s %-32s %-34s %-16s %s' \
+		TYPE SOURCE DESTINATION STATUS 'DEST MODIFIED')" "$C_OFF"
+	local line type source dst src_sha dst_sha st mod
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		src_sha="${fields[3]}"
+		dst_sha="${fields[4]}"
+		if [ "$type" = "gen" ]; then
+			st="$(gen_status "$dst" "$source" "$src_sha" "$dst_sha")"
+		else
+			st="$(copy_status "$source" "$dst" "$src_sha" "$dst_sha")"
+		fi
+		case "$st" in
+		"in sync")
+			st="${C_OK}${st}${C_OFF}"
+			;;
+		*)
+			st="${C_WARN}${st}${C_OFF}"
+			;;
+		esac
+		if [ -e "$dst" ] || [ -L "$dst" ]; then
+			mod="$(fmt_ts "$(file_mtime "$dst")")"
+		else
+			mod="-"
+		fi
+		printf '%-5s %-32.32s %-34.34s %-16s %s\n' \
+			"$type" "$source" "$(tilde "$dst")" "$st" "$mod"
+	done <<< "$state_data"
+}
+
+# Show the diff of one copied file against its zenrex source.
+# Usage: diff_copy <source> <dst>
+diff_copy () {
+	local source="$1" dst="$2"
+	local src="$repo/$source"
+
+	if [ ! -f "$src" ]; then
+		msg_warn "Skip: $source is not in zenrex anymore."
+		return 0
+	fi
+	if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+		msg_warn "Missing: $(tilde "$dst")."
+		return 1
+	fi
+	if cmp -s "$src" "$dst"; then
+		return 0
+	fi
+	msg_info "diff $source $(tilde "$dst")"
+	diff -u -L "zenrex/$source" -L "$(tilde "$dst")" "$src" "$dst" || true
+	return 1
+}
+
+# Show the diff of one generated config against its cached baseline,
+# regenerating the baseline when the cache is missing.
+# Usage: diff_gen <target> <source>
+diff_gen () {
+	local target="$1" source="$2"
+	local script args bdir f found=0
+
+	if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+		msg_warn "Missing: $(tilde "$target")."
+		return 1
+	fi
+	gen_split "$source"
+	bdir="$(baseline_dir "$target")"
+
+	local files=()
+	while IFS= read -r f; do
+		files+=("$f")
+	done < <(gen_baseline_files "$target")
+	if [ "${#files[@]}" -eq 0 ]; then
+		if ! gen_regenerate "$target" "$gen_script" "$gen_args"; then
+			msg_warn "Skip: no baseline for $(tilde "$target")," \
+				"run 'zenmoi install' to record it."
+			return 0
+		fi
+		files=()
+		while IFS= read -r f; do
+			files+=("$f")
+		done < <(gen_baseline_files "$target")
+	fi
+
+	for f in "${files[@]}"; do
+		if [ ! -e "$f" ]; then
+			msg_warn "Missing: $(tilde "$f")."
+			found=1
+			continue
+		fi
+		if cmp -s "$bdir$f" "$f"; then
+			continue
+		fi
+		msg_info "diff generated $(tilde "$f")"
+		diff -u -L "generated/$(tilde "$f")" -L "$(tilde "$f")" \
+			"$bdir$f" "$f" || true
+		found=1
+	done
+	return "$found"
+}
+
+cmd_diff () {
+	state_load
+	if [ -z "$state_data" ]; then
+		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
+		return 0
+	fi
+
+	local line type source dst found=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		if [ "$type" = "gen" ]; then
+			if ! diff_gen "$dst" "$source"; then
+				found=1
+			fi
+		else
+			if ! diff_copy "$source" "$dst"; then
+				found=1
+			fi
+		fi
+	done <<< "$state_data"
+
+	if [ "$found" -eq 0 ]; then
+		msg_ok "All installed files are in sync with zenrex."
+	fi
+	return "$found"
+}
+
+cmd_apply () {
+	local all=0
+	if [ "${1:-}" = "--all" ]; then
+		all=1
+	fi
+	state_load
+	if [ -z "$state_data" ]; then
+		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
+		return 0
+	fi
+
+	local line type source dst src dst_sha applied=0 gen_changed=""
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		dst_sha="${fields[4]}"
+		src="$repo/$source"
+
+		if [ "$type" = "gen" ]; then
+			# The diff of a generated config is against the generated
+			# file, not against the script that generates it, so its
+			# changes cannot be applied automatically. List it for a
+			# manual apply when it was modified.
+			if [ -e "$dst" ]; then
+				gen_split "$source"
+				if [ "$(gen_current_sha "$dst" "$gen_script" \
+					"$gen_args")" != "$dst_sha" ]; then
+					gen_changed+="$(tilde "$dst")"$'\n'
+				fi
+			fi
+			continue
+		fi
+		if [ ! -f "$src" ]; then
+			msg_warn "Skip: $source is not in zenrex anymore."
+			continue
+		fi
+		if [ ! -e "$dst" ]; then
+			msg_warn "Skip: $(tilde "$dst") is missing."
+			continue
+		fi
+		if cmp -s "$src" "$dst"; then
+			continue
+		fi
+		if [ "$all" -eq 0 ]; then
+			if [ ! -t 0 ]; then
+				msg_warn "Skip: $(tilde "$dst")," \
+					"run 'zenmoi apply --all' to apply without asking."
+				continue
+			fi
+			if ! prompt_yes_no "Apply $(tilde "$dst") to $source?"; then
+				msg_warn "Skip: keeping $source."
+				continue
+			fi
+		fi
+		cp "$dst" "$src"
+		msg_ok "Applied $(tilde "$dst") to $source."
+		state_replace "$dst" copy "$source" "$dst" \
+			"$(file_sha256 "$src")" "$(file_sha256 "$dst")" \
+			"$(file_mtime "$src")" "$(file_mtime "$dst")"
+		log_action "apply $(tilde "$dst") to $source"
+		applied=$((applied + 1))
+	done <<< "$state_data"
+
+	if [ -n "$gen_changed" ]; then
+		msg_warn "Generated configs changed, apply their edits manually:"
+		printf '%s' "$gen_changed" | sed 's/^/  /'
+		msg_warn "Edit the generator scripts in scripts/config/ or the" \
+			"sourced parts in configs/ instead."
+	fi
+	state_save
+	if [ "$applied" -gt 0 ]; then
+		msg_info "Applied $applied file(s), review and commit them in $(tilde "$repo")."
+	else
+		msg_info "Nothing to apply."
+	fi
+}
+
+cmd_sync () {
+	cmd_diff || true
+	cmd_apply "${1:-}"
 }
 
 usage () {
-	echo "Usage: zenmoi install|uninstall"
+	echo "Usage: zenmoi <command> [option]"
+	echo ""
+	echo "Commands:"
+	echo "  install [--self]  install the zenrex components, --self also"
+	echo "                    installs the zenmoi launcher to ~/.local/bin"
+	echo "  uninstall          remove the installed components"
+	echo "  clear              empty the state store for a fresh install"
+	echo "  status             show the sync state of the installed files"
+	echo "  diff               show the changes of the installed files"
+	echo "  apply [--all]      apply the changes of the copied files to zenrex"
+	echo "  sync [--all]       diff followed by apply"
 }
 
 main () {
-	case "${1:-}" in
+	local cmd="${1:-}" self=0 ret=0
+
+	case "$cmd" in
 	install)
+		shift
+		if [ "${1:-}" = "--self" ]; then
+			self=1
+			shift
+		fi
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
 		cmd_install
+		if [ "$self" -eq 1 ]; then
+			install_self
+		fi
 		;;
 	uninstall)
 		cmd_uninstall
+		;;
+	clear)
+		cmd_clear
+		;;
+	status)
+		cmd_status
+		;;
+	diff)
+		cmd_diff || ret=$?
+		exit "$ret"
+		;;
+	apply)
+		shift
+		cmd_apply "${1:-}"
+		;;
+	sync)
+		shift
+		cmd_sync "${1:-}"
 		;;
 	*)
 		usage >&2

@@ -10,9 +10,15 @@ with `./zenmoi uninstall`. Keep changes small, scripted and lint clean.
 Layout
 ------
 
-* `zenmoi` - install and uninstall the configurations, it tracks every
-  installed file in its state store at
-  `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed`.
+* `zenmoi` - the workspace CLI with the commands `install [--self]`,
+  `uninstall`, `clear`, `status`, `diff`, `apply [--all]` and `sync`. It
+  tracks every installed file in its state store at
+  `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed` as a CSV table
+  (type, source, destination, source sha256, destination sha256, source
+  timestamp, destination timestamp), caches the content of the generated
+  configs under `$XDG_CACHE_HOME/zenmoi/baseline` as their diff baseline
+  and records the zenrex repo path for the `~/.local/bin/zenmoi`
+  launcher in `${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`.
 * `configs/` holds the component configurations that are copied verbatim
   into their destinations at install time, e.g. `configs/lynxrc` to
   `~/.lynxrc`, `configs/tmux.conf` to `~/.tmux.conf` and the shell suites
@@ -45,6 +51,12 @@ Rules
   an unattended install applies the defaults, e.g. the login shell and
   vim. Preferences can be preset with the environment variables
   `ZENMOI_SHELL` and `ZENMOI_EDITOR`.
+* The installed configs are meant to be edited on each machine:
+  `zenmoi status` and `zenmoi diff` show their changes against the
+  zenrex sources, `zenmoi apply` copies the changes of copied files back
+  into the repo for committing. Changes of generated configs cannot be
+  applied automatically, they belong in the generator scripts or the
+  sourced config parts.
 * Bash scripts use `set -e`, tab indentation and the `.bash` extension in
   `scripts/`. Follow the structure of the generator scripts in
   `scripts/config/` and share their helpers from

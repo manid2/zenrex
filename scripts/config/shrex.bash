@@ -173,7 +173,7 @@ main () {
 		if ! prepare_target "$conf"; then
 			exit "$EXIT_SKIP"
 		fi
-		mkdir -pv "$(dirname "$conf")"
+		mkdir -p "$(dirname "$conf")"
 		tmp="$(mktemp)"
 		gen_rc "$shell"
 		mv "$tmp" "$conf"

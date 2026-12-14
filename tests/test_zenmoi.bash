@@ -14,13 +14,13 @@ state_file () {
 test_usage_without_command () {
 	t_run "$repo/zenmoi"
 	assert_rc 1 "exits 1 without a command"
-	assert_out "Usage: zenmoi install|uninstall" "prints the usage"
+	assert_out "Usage: zenmoi <command>" "prints the usage"
 }
 
 test_unknown_command () {
 	t_run "$repo/zenmoi" frobnicate
 	assert_rc 1 "exits 1 on an unknown command"
-	assert_out "Usage: zenmoi install|uninstall" "prints the usage"
+	assert_out "Usage: zenmoi <command>" "prints the usage"
 }
 
 test_unattended_install_zsh_login () {
@@ -77,14 +77,16 @@ test_unattended_install_zsh_login () {
 	assert_out "Skip: lynx is not installed, install it and run" \
 		"reports the missing lynx"
 
-	# The state store.
+	# The state store records the files as CSV lines.
 	assert_file "$(state_file)" "the state file is created"
 	assert_grep "$(state_file)" \
-		"$(printf 'copy\t%s/.local/bin/dictls\tbins/dictls' "$HOME")" \
+		"\"copy\",\"bins/dictls\",\"$HOME/.local/bin/dictls\"" \
 		"state records the copies"
 	assert_grep "$(state_file)" \
-		"$(printf 'gen\t%s/.zshrc\tshrex.bash\tzsh' "$HOME")" \
+		"\"gen\",\"scripts/config/shrex.bash zsh\",\"$HOME/.zshrc\"" \
 		"state records the zshrc generation with its argument"
+	assert_not_grep "$(state_file)" '\t' \
+		"state records are CSV, not tab separated"
 }
 
 test_unattended_install_bash_login () {
@@ -138,7 +140,7 @@ test_install_editor_nvim () {
 	assert_file "$HOME/.config/nvim/init.vim" \
 		"nvim configs are copied to ~/.config/nvim"
 	assert_grep "$(state_file)" \
-		"$(printf 'gen\t%s/.config/nvim\tvimrex.bash\tnvim' "$HOME")" \
+		"\"gen\",\"scripts/config/vimrex.bash nvim\",\"$HOME/.config/nvim\"" \
 		"state records the vimrex generation with its argument"
 	assert_missing "$HOME/.vimrc" "~/.vimrc is not installed"
 	assert_missing "$HOME/.vim" "~/.vim is not installed"
@@ -299,6 +301,203 @@ test_failed_install_is_reverted () {
 	assert_missing "$HOME/.coloritrc" "reverts the created copies"
 	assert_missing "$XDG_STATE_HOME/zenmoi/installed" \
 		"does not persist the new state"
+}
+
+test_install_records_existing_files () {
+	stub_tool colorit
+	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_out "Exists, recorded in the state: ~/.coloritrc" \
+		"reports the recorded existing file"
+	assert_grep "$(state_file)" "\"copy\",\"configs/coloritrc\",\"$HOME/.coloritrc\"" \
+		"records the existing file in the state"
+}
+
+test_install_restores_missing_copies () {
+	stub_tool colorit
+	t_run "$repo/zenmoi" install
+	rm "$HOME/.coloritrc"
+	t_run "$repo/zenmoi" install
+	assert_rc 0 "install exits 0"
+	assert_out "Restored configs/coloritrc to ~/.coloritrc" \
+		"reports the restored copy"
+	assert_file "$HOME/.coloritrc" "restores the missing copy"
+	lines="$(wc -l < "$(state_file)" | tr -d ' ')"
+	assert_eq "$lines" "$(grep -c . "$(state_file)")" \
+		"the state has one record per line"
+}
+
+test_old_state_is_migrated () {
+	stub_tool colorit
+	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
+	mkdir -p "$XDG_STATE_HOME/zenmoi"
+	printf 'copy\t%s/.coloritrc\tconfigs/coloritrc\n' "$HOME" > "$(state_file)"
+	t_run "$repo/zenmoi" status
+	assert_rc 0 "status exits 0"
+	assert_out "Migrated the state store to the new format" \
+		"reports the migration"
+	assert_grep "$(state_file)" \
+		"\"copy\",\"configs/coloritrc\",\"$HOME/.coloritrc\"" \
+		"state is in the CSV format"
+	assert_not_grep "$(state_file)" '\t' \
+		"no tab separated records remain"
+	assert_out "in sync" "status works on the migrated records"
+}
+
+test_clear_empties_the_state () {
+	stub_tool colorit
+	t_run "$repo/zenmoi" install
+	t_run "$repo/zenmoi" clear
+	assert_rc 0 "clear exits 0"
+	assert_empty_file "$(state_file)" "empties the state store"
+	assert_out "Run 'zenmoi install'" "hints to run install"
+
+	# Uninstall after clear is a no op that hints to run install.
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_out "Nothing installed" "reports the empty state store"
+}
+
+test_status_shows_the_sync_state () {
+	stub_tool zsh
+	stub_tool colorit
+	t_run "$repo/zenmoi" install
+	t_run "$repo/zenmoi" status
+	assert_rc 0 "status exits 0"
+	assert_out "DESTINATION" "prints the table header"
+	assert_out "in sync" "reports the in sync files"
+
+	# A user edit of an installed copy shows as modified.
+	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
+	t_run "$repo/zenmoi" status
+	assert_out "modified" "reports the modified copy"
+
+	# A removed installed file shows as missing.
+	rm "$HOME/.coloritrc"
+	t_run "$repo/zenmoi" status
+	assert_out "missing" "reports the missing copy"
+
+	# A user edit of a generated config shows as modified too.
+	echo "# local tweak" >> "$HOME/.zshrc"
+	t_run "$repo/zenmoi" status
+	assert_out "modified" "reports the modified generated config"
+}
+
+test_status_shows_a_changed_repo () {
+	# Run zenmoi of a repo copy so that the zenrex sources can be
+	# modified without touching the real repository.
+	cp -R "$repo" "$TEST_ROOT/repo"
+	stub_tool colorit
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	echo "# repo change" >> "$TEST_ROOT/repo/configs/coloritrc"
+	t_run "$TEST_ROOT/repo/zenmoi" status
+	assert_rc 0 "status exits 0"
+	assert_out "repo changed" "reports the changed repo source"
+}
+
+test_diff_shows_changes () {
+	stub_tool colorit
+	t_run "$repo/zenmoi" install
+	t_run "$repo/zenmoi" diff
+	assert_rc 0 "diff exits 0 when in sync"
+	assert_out "All installed files are in sync" "reports the sync state"
+
+	echo "# local tweak" >> "$HOME/.coloritrc"
+	t_run "$repo/zenmoi" diff
+	assert_rc 1 "diff exits 1 on differences"
+	assert_out "diff configs/coloritrc ~/.coloritrc" "prints the diff header"
+	assert_out "# local tweak" "shows the change"
+}
+
+test_diff_shows_generated_changes () {
+	stub_tool zsh
+	t_run "$repo/zenmoi" install
+	echo "# local tweak" >> "$HOME/.zshrc"
+	t_run "$repo/zenmoi" diff
+	assert_rc 1 "diff exits 1 on differences"
+	assert_out "diff generated ~/.zshrc" "prints the diff header"
+	assert_out "# local tweak" "shows the change against the baseline"
+
+	# A removed baseline is regenerated for the diff.
+	rm -rf "$XDG_CACHE_HOME/zenmoi/baseline"
+	t_run "$repo/zenmoi" diff
+	assert_rc 1 "diff exits 1 on differences"
+	assert_out "# local tweak" "regenerates the baseline for the diff"
+}
+
+test_apply_writes_changes_to_the_repo () {
+	# Run zenmoi of a repo copy so that apply does not write into the
+	# real repository.
+	cp -R "$repo" "$TEST_ROOT/repo"
+	stub_tool colorit
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	echo "# local tweak" >> "$HOME/.coloritrc"
+	t_run "$TEST_ROOT/repo/zenmoi" apply --all
+	assert_rc 0 "apply exits 0"
+	assert_out "Applied ~/.coloritrc to configs/coloritrc" \
+		"reports the applied file"
+	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# local tweak" \
+		"applies the change to the zenrex source"
+
+	# The applied file is in sync now, also in the state.
+	t_run "$TEST_ROOT/repo/zenmoi" status
+	assert_out "in sync" "the applied file is in sync"
+}
+
+test_apply_skips_generated_configs () {
+	stub_tool zsh
+	t_run "$repo/zenmoi" install
+	echo "# local tweak" >> "$HOME/.zshrc"
+	t_run "$repo/zenmoi" apply --all
+	assert_rc 0 "apply exits 0"
+	assert_out "apply their edits manually" "hints to apply manually"
+	assert_out "~/.zshrc" "lists the changed generated config"
+}
+
+test_sync_diffs_and_applies () {
+	cp -R "$repo" "$TEST_ROOT/repo"
+	stub_tool colorit
+	t_run "$TEST_ROOT/repo/zenmoi" install
+	echo "# local tweak" >> "$HOME/.coloritrc"
+	t_run "$TEST_ROOT/repo/zenmoi" sync --all
+	assert_rc 0 "sync exits 0"
+	assert_out "diff configs/coloritrc ~/.coloritrc" "sync shows the diff"
+	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# local tweak" \
+		"sync applies the change to the zenrex source"
+}
+
+test_install_self () {
+	stub_tool zsh
+	t_run "$repo/zenmoi" install --self
+	assert_rc 0 "install --self exits 0"
+	assert_file "$HOME/.local/bin/zenmoi" "installs the launcher"
+	if [ -x "$HOME/.local/bin/zenmoi" ]; then
+		t_ok "the launcher is executable"
+	else
+		t_fail "the launcher is executable"
+	fi
+	assert_grep "$XDG_STATE_HOME/zenmoi/repo" "^$repo$" \
+		"records the repo path"
+
+	# The launcher runs zenmoi from another directory.
+	(
+		cd "$TEST_ROOT" || exit 1
+		t_run "$HOME/.local/bin/zenmoi" status
+	)
+	assert_rc 0 "the launcher runs zenmoi from anywhere"
+	assert_out "DESTINATION" "the launcher prints the status table"
+
+	# A second install keeps the launcher as is.
+	t_run "$repo/zenmoi" install --self
+	assert_out "Exists, keeping ~/.local/bin/zenmoi" \
+		"keeps the installed launcher"
+
+	# Uninstall removes the launcher and the repo path.
+	t_run "$repo/zenmoi" uninstall
+	assert_rc 0 "uninstall exits 0"
+	assert_missing "$HOME/.local/bin/zenmoi" "removes the launcher"
+	assert_missing "$XDG_STATE_HOME/zenmoi/repo" "removes the repo path"
 }
 
 run_tests
