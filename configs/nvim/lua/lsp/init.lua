@@ -23,22 +23,6 @@ local docs_ft = {
 }
 
 local null_ls = require "null-ls"
--- LSP for shell scripting.
-local shellcheck_diagnostics =
-		null_ls.builtins.diagnostics.shellcheck.with({
-		    extra_filetypes = { "bash" },
-		    diagnostics_format = "#{s} #{c}: #{m}",
-		})
-local shellcheck_code_actions =
-		null_ls.builtins.code_actions.shellcheck.with({
-		    extra_filetypes = { "bash" },
-		    diagnostics_format = "#{s} #{c}: #{m}",
-		})
-local zsh_diagnostics = null_ls.builtins.diagnostics.shellcheck.with({
-		    filetypes = { "zsh" },
-		    diagnostics_format = "#{s} #{c}: #{m}",
-		    extra_args = { "--shell", "bash" },
-		})
 -- Linter for vim scripts.
 local vim_diagnostics = null_ls.builtins.diagnostics.vint
 -- LSP for documentation.
@@ -49,10 +33,7 @@ local markdownlint_diagnostics =
 local write_good_diagnostics =
 		null_ls.builtins.diagnostics.write_good.with(docs_ft)
 -- LSP for web filetypes.
-local curlylint_diagnostics = null_ls.builtins.diagnostics.curlylint
 local tidy_diagnostics = null_ls.builtins.diagnostics.tidy
--- LSP for configuration filetypes.
-local jq_formatting = null_ls.builtins.formatting.jq
 -- Miscellaneous
 local todo_comments = null_ls.builtins.diagnostics.todo_comments
 local trail_space = null_ls.builtins.diagnostics.trail_space
@@ -63,15 +44,10 @@ null_ls.setup ({
 	border = _border,
 	debug = false,
 	sources = {
-		shellcheck_diagnostics,
-		shellcheck_code_actions,
-		zsh_diagnostics,
 		vim_diagnostics,
 		markdownlint_diagnostics,
 		write_good_diagnostics,
-		curlylint_diagnostics,
 		tidy_diagnostics,
-		jq_formatting,
 		todo_comments,
 		trail_space,
 	}
@@ -114,22 +90,13 @@ local servers = {
 }
 
 for _, lsp in pairs(servers) do
-	require('lspconfig')[lsp].setup {
+	vim.lsp.config(lsp, {
 		on_attach = on_attach,
-	}
+	})
+	vim.lsp.enable(lsp)
 end
 
 -- Configure UI
-vim.lsp.handlers["textDocument/hover"] = vim.lsp.with(
-	vim.lsp.handlers.hover,
-	{ border = _border }
-)
-
-vim.lsp.handlers["textDocument/signatureHelp"] = vim.lsp.with(
-	vim.lsp.handlers.signature_help,
-	{ border = _border }
-)
-
 vim.diagnostic.config{
 	float = { border = _border }
 }

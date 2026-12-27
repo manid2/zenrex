@@ -13,10 +13,31 @@ function! s:fetch(is_manual) abort
         \ 's=$(git rev-parse --short=7 HEAD 2>/dev/null) && ' .
         \ 'echo "$p $s"', s:script)
 
-    call job_start(['bash', '-c', l:cmd], {
-        \ 'out_cb': {c, m -> s:handle_output(m, a:is_manual)},
-        \ 'err_cb': {c, m -> a:is_manual ? s:out(m, 'ErrorMsg') : 0}
-        \ })
+    if exists('*jobstart')
+        " Neovim: callbacks receive a list of lines per event
+        call jobstart(['bash', '-c', l:cmd], {
+            \ 'on_stdout': {j, d, e -> s:handle_lines(d, 1, a:is_manual)},
+            \ 'on_stderr': {j, d, e -> s:handle_lines(d, 0, a:is_manual)}
+            \ })
+    else
+        " Vim: callbacks receive one line at a time
+        call job_start(['bash', '-c', l:cmd], {
+            \ 'out_cb': {c, m -> s:handle_output(m, a:is_manual)},
+            \ 'err_cb': {c, m -> a:is_manual ? s:out(m, 'ErrorMsg') : 0}
+            \ })
+    endif
+endfunction
+
+function! s:handle_lines(lines, is_out, is_manual) abort
+    for l:line in a:lines
+        if l:line =~# '\S'
+            if a:is_out
+                call s:handle_output(l:line, a:is_manual)
+            elseif a:is_manual
+                call s:out(l:line, 'ErrorMsg')
+            endif
+        endif
+    endfor
 endfunction
 
 function! s:handle_output(msg, is_manual) abort

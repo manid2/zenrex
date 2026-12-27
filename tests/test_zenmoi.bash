@@ -366,12 +366,12 @@ test_status_shows_the_sync_state () {
 	assert_out "DESTINATION" "prints the table header"
 	assert_out "in sync" "reports the in sync files"
 
-	# User edits show as modified and removed files as missing.
+	# User edits show as diverged and removed files as missing.
 	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
 	echo "# local tweak" >> "$HOME/.zshrc"
 	rm "$HOME/.coloritrc"
 	t_run "$repo/zenmoi" status
-	assert_out "modified" "reports the modified files"
+	assert_out "diverged" "reports the diverged files"
 	assert_out "missing" "reports the missing copy"
 }
 
@@ -384,7 +384,26 @@ test_status_shows_a_changed_repo () {
 	echo "# repo change" >> "$TEST_ROOT/repo/configs/coloritrc"
 	t_run "$TEST_ROOT/repo/zenmoi" status
 	assert_rc 0 "status exits 0"
-	assert_out "repo changed" "reports the changed repo source"
+	assert_out "diverged" "reports the changed repo source"
+}
+
+test_status_migrates_the_old_state_columns () {
+	stub_tool colorit
+	t_run "$repo/zenmoi" install
+	cp "$(state_file)" "$TEST_ROOT/state.before"
+	# Extend the records with the sha256 and timestamp columns of the
+	# older format.
+	sed 's/$/,"old","old","old","old"/' "$TEST_ROOT/state.before" > \
+		"$(state_file)"
+	t_run "$repo/zenmoi" status
+	assert_rc 0 "status exits 0"
+	assert_out "Migrated the state store" "reports the migration"
+	if cmp -s "$TEST_ROOT/state.before" "$(state_file)"; then
+		t_ok "trims the records to the new columns"
+	else
+		t_fail "trims the records to the new columns"
+	fi
+	assert_out "in sync" "still reports the sync state"
 }
 
 test_diff_shows_changes () {
@@ -428,13 +447,24 @@ test_apply_copies_and_syncs () {
 	t_run "$TEST_ROOT/repo/zenmoi" status
 	assert_out "in sync" "the applied files are in sync"
 
-	# Sync shows the diff of a new change and applies it.
+	# Sync lists the changed config and applies it without printing
+	# the diff, that is the job of 'zenmoi diff'.
 	echo "# another tweak" >> "$HOME/.coloritrc"
 	t_run "$TEST_ROOT/repo/zenmoi" sync --all
 	assert_rc 0 "sync exits 0"
-	assert_out "diff configs/coloritrc ~/.coloritrc" "sync shows the diff"
+	assert_out "Changed: ~/.coloritrc" "sync lists the changed config"
+	if grep -q "diff configs/coloritrc" "$TEST_OUT"; then
+		t_fail "sync does not print the diff"
+	else
+		t_ok "sync does not print the diff"
+	fi
 	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# another tweak" \
 		"sync applies the change to the zenrex source"
+
+	# A second sync has nothing left to do.
+	t_run "$TEST_ROOT/repo/zenmoi" sync --all
+	assert_rc 0 "second sync exits 0"
+	assert_out "All installed files are in sync" "reports the sync state"
 }
 
 test_apply_syncs_generated_configs () {
@@ -492,7 +522,7 @@ test_apply_skips_structural_generated_changes () {
 		"keeps the generator script unchanged"
 	# The record is kept so the change stays visible.
 	t_run "$TEST_ROOT/repo/zenmoi" status
-	assert_out "modified" "the change stays visible"
+	assert_out "diverged" "the change stays visible"
 }
 
 test_self_installs_the_launcher () {
