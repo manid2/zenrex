@@ -5,6 +5,10 @@
 * https://github.com/wbthomason/packer.nvim
 --]]
 
+if not vim.tbl_islist then
+  vim.tbl_islist = vim.islist
+end
+
 local packer = require('packer')
 
 packer.startup(function(use)
@@ -14,7 +18,7 @@ packer.startup(function(use)
 	-- Use plugins
 	use 'neovim/nvim-lspconfig'
 	use {
-		'jose-elias-alvarez/null-ls.nvim',
+		'nvimtools/none-ls.nvim',
 		requires = { 'nvim-lua/plenary.nvim' },
 	}
 	use "williamboman/mason.nvim"

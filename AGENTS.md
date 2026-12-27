@@ -23,12 +23,13 @@ Layout
   `uninstall`, `clear`, `status`, `diff`, `apply [--all]` and `sync`. It
   tracks every installed file in its state store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed` as a CSV table
-  (type, source, destination, source sha256, destination sha256, source
-  timestamp, destination timestamp) and records the zenrex repo path for
+  (type, source, destination) and records the zenrex repo path for
   the `~/.local/bin/zenmoi` launcher in
-  `${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`. For the generated
-  configs it dispatches to the `list`, `diff` and `apply` commands of
-  their generator scripts.
+  `${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`. No checksums are
+  recorded: `status` and `diff` compare the installed files with their
+  zenrex sources or, for the generated configs, with a fresh
+  regeneration. For the generated configs they dispatch to the `list`,
+  `diff` and `apply` commands of their generator scripts.
 * `configs/` holds the component configurations that are copied verbatim
   into their destinations at install time, e.g. `configs/lynxrc` to
   `~/.lynxrc`, `configs/tmux.conf` to `~/.tmux.conf` and the shell suites

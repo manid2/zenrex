@@ -75,10 +75,10 @@ this data to remove only the files installed by zenmoi. Modified
 configurations are preserved and failed installations are rolled back.
 
 The state store is a CSV table with one record per installed file and the
-columns: type, source, destination, source sha256, destination sha256,
-source timestamp and destination timestamp. The sha256 sums show whether an
-installed file was modified after the installation or whether its source
-changed in zenrex:
+columns: type, source and destination. No checksums are recorded: `zenmoi
+status` compares the installed files with their zenrex sources or, for the
+generated configs, with a fresh regeneration and reports each one as in
+sync, diverged or missing, `zenmoi diff` shows the changes themselves:
 
 ```bash
 ./zenmoi status # show the sync state of the installed files
@@ -91,7 +91,7 @@ committing:
 
 ```bash
 ./zenmoi apply        # apply the changes of the installed files to zenrex
-./zenmoi sync         # diff followed by apply
+./zenmoi sync         # list the changed configs and apply them to zenrex
 ```
 
 You can edit configs on the machine and in the zenrex repo independently,
