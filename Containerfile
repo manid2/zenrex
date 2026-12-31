@@ -6,13 +6,19 @@
 
 FROM ubuntu:latest
 
-# git is used by the gitconfig generator tests, zsh by the plugin loader
-# test and ca-certificates by the checkout in CI. bash is part of the base
-# image.
+# git is used by the gitconfig generator tests and zsh by the plugin
+# loader test. bash is part of the base image.
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends \
-		ca-certificates git zsh \
+		git zsh \
 	&& rm -rf /var/lib/apt/lists/*
+
+# The tests assert the behavior of the tool helpers for a regular user,
+# e.g. is_root and bin_dir, and the setup scripts must report the root
+# requirement instead of running a real install, so they run as a
+# non-root user.
+RUN useradd --create-home tester
+USER tester
 
 WORKDIR /workspace
 

@@ -48,9 +48,9 @@
     "style": "sublist"
   },
   "line-length": {
-    "line_length": 78,
+    "line_length": 80,
     "heading_line_length": 72,
-    "code_block_line_length": 78,
+    "code_block_line_length": 80,
     "tables": false,
     "strict": true
   }
