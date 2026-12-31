@@ -192,7 +192,7 @@ test_shell_prompt_perf () {
 	local shell="${SHELL##*/}"
 	local start end elapsed
 	start="$(date +%s%N)"
-	printf '' | "$shell" -i -c 'print -P "%#"' < /dev/null 2>/dev/null
+	"$shell" -i -c 'print -P "%#"' < /dev/null 2>/dev/null
 	end="$(date +%s%N)"
 	elapsed=$(( (end - start) / 1000000 ))  # milliseconds
 	assert_lt "$elapsed" 500 \

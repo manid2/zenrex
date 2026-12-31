@@ -1,6 +1,9 @@
 # shellcheck shell=bash disable=SC1090,SC2034,SC2059
 # zsh prompt file, to be sourced into ~/.zshrc
 
+# zsh/datetime module provides EPOCHREALTIME
+zmodload zsh/datetime 2>/dev/null || true
+
 # Variable to identify the chroot for display in prompt
 if [[ -z "${debian_chroot:-}" ]] && [[ -r /etc/debian_chroot ]]; then
 	debian_chroot=$(cat /etc/debian_chroot)
@@ -38,7 +41,25 @@ venv_info () {
 _gps1_cmd_time () {
 	_gps1_time_str=""
 	[[ -n "$_gps1_timer" ]] || return 0
-	local _gps1_us=$(( ${EPOCHREALTIME//./} - _gps1_timer ))  # microseconds
+
+	# EPOCHREALTIME is seconds.fraction (~1.8e9). Subtracting the
+	# dot-stripped values as integers overflows 64-bit zsh arithmetic,
+	# so compute the delta in seconds + microseconds parts instead.
+	# The fraction prints with full double precision, e.g. 10 digits on
+	# macOS and 6 on Linux, so normalize it to exactly 6 microsecond
+	# digits before subtracting; more digits would count as microseconds
+	# and inflate the sub-second part of the delta 10000-fold.
+	local _gps1_now=$EPOCHREALTIME
+	local _gps1_now_s=${_gps1_now%%.*}
+	local _gps1_now_f=${_gps1_now#*.}
+	[[ "$_gps1_now_f" == "$_gps1_now" ]] && _gps1_now_f=0
+	local _gps1_now_us=${${(r:6::0:)_gps1_now_f}[1,6]}
+	local _gps1_timer_s=${_gps1_timer%%.*}
+	local _gps1_timer_f=${_gps1_timer#*.}
+	[[ "$_gps1_timer_f" == "$_gps1_timer" ]] && _gps1_timer_f=0
+	local _gps1_timer_us=${${(r:6::0:)_gps1_timer_f}[1,6]}
+
+	local _gps1_us=$(( (_gps1_now_s - _gps1_timer_s) * 1000000 + _gps1_now_us - _gps1_timer_us ))
 	if (( _gps1_us < 1000000 )); then
 		# less than a second -> milliseconds
 		_gps1_time_str="$(( _gps1_us / 1000 ))ms"
@@ -117,15 +138,6 @@ if [[ "$color_prompt" == yes ]]; then
 	# [date time] in dd-Mon-yyyy H:M:S.ms in 24 hr format
 	PROMPT+=$'(%F{magenta}%D{%d-%b-%Y %H:%M:%S.%.}%f$_user_color)$uc_bdl_h'
 
-	# time taken for the last command (human readable)
-	_gps1_cmd_time
-	if [[ -n "$_gps1_time_str" ]]; then
-		PROMPT+=$'(%F{yellow}${_gps1_time_str}%f$_user_color)$uc_bdl_h'
-	fi
-
-	# last command exit code with color
-	PROMPT+=$'(%(?.%F{green}%?%f.%F{red}%?%f)$_user_color)'
-
 	_gps1_pre+=$PROMPT
 
 	# add user prompt symbol '$' or '#' if root
@@ -146,9 +158,9 @@ esac
 
 new_line_before_prompt=yes
 
-# Record the start time (microseconds since epoch) when a command begins.
+# Record the start time (seconds.microseconds since epoch) when a command begins.
 preexec() {
-	_gps1_timer=${EPOCHREALTIME//./}
+	_gps1_timer=$EPOCHREALTIME
 }
 
 precmd () {
@@ -166,6 +178,15 @@ precmd () {
 	fi
 
 	PROMPT="$_gps1_pre"
+
+	# command exit code
+	PROMPT+=$'(%(?.%F{green}%?%f.%F{red}%?%f)$_user_color)'
+
+	# time taken for the last command
+	_gps1_cmd_time
+	if [[ -n "$_gps1_time_str" ]]; then
+		PROMPT+=$'$uc_bdl_h(%F{yellow}${_gps1_time_str}%f$_user_color)'
+	fi
 
 	# add git status prompt
 	if [[ $(command -v __git_ps1) ]]; then

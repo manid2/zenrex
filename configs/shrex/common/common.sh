@@ -54,13 +54,15 @@ alias msp='cd "$msp"'
 export NVM_DIR="$msp/nvm"
 if [ -s "$NVM_DIR/nvm.sh" ]; then
 	# Prepend default/latest installed node bin to PATH so global CLIs work immediately
-	_nvm_default_bin=$(ls -d "$NVM_DIR"/versions/node/*/bin 2>/dev/null | tail -n 1)
+	_nvm_default_bin=$(find "$NVM_DIR"/versions/node -maxdepth 2 -type d -name bin 2>/dev/null | sort | tail -n 1)
 	[ -n "$_nvm_default_bin" ] && export PATH="$_nvm_default_bin:$PATH"
 	unset _nvm_default_bin
 
 	_lazy_load_nvm() {
 		unset -f nvm node npm npx corepack _lazy_load_nvm
+		# shellcheck source=/dev/null
 		source "$NVM_DIR/nvm.sh"
+		# shellcheck source=/dev/null
 		[ -s "$NVM_DIR/bash_completion" ] && source "$NVM_DIR/bash_completion"
 	}
 
@@ -75,14 +77,17 @@ fi
 export RVM_DIR="$msp/rvm"
 export rvm_path="$RVM_DIR"
 if [ -s "$RVM_DIR/scripts/rvm" ]; then
-	# Optional: expose default gemset bin dir without loading RVM
-	_rvm_default_bin=$(ls -d "$RVM_DIR"/rubies/default/bin "$RVM_DIR"/gems/*/bin 2>/dev/null | head -n 1)
+	# Optional: expose default gemset bin dir without loading RVM.
+	# find keeps the argument order, so the default bin dir wins when present.
+	_rvm_default_bin=$(find "$RVM_DIR"/rubies/default/bin "$RVM_DIR"/gems -maxdepth 2 -type d -name bin 2>/dev/null | head -n 1)
 	[ -n "$_rvm_default_bin" ] && export PATH="$_rvm_default_bin:$PATH"
 	unset _rvm_default_bin
 
 	_lazy_load_rvm() {
 		unset -f rvm ruby gem bundle irb rake _lazy_load_rvm
+		# shellcheck source=/dev/null
 		source "$RVM_DIR/scripts/rvm"
+		# shellcheck source=/dev/null
 		[ -s "$RVM_DIR/scripts/completion" ] && source "$RVM_DIR/scripts/completion"
 	}
 
