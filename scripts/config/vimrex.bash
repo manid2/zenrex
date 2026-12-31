@@ -346,21 +346,29 @@ uninstall_vimrex () {
 
 # list_dst_srcs prints the destination files of the suite with their
 # repo source, tab separated. The vim-plug manager has no source, it is
-# downloaded by the tools setup and not part of zenrex.
+# downloaded by the tools setup and not part of zenrex. The tree files
+# are buffered with a command substitution before they are printed: the
+# writes go into the pipe of the caller and the SIGCHLD of an exiting
+# process substitution child can interrupt them with an 'Interrupted
+# system call' error.
 # Usage: list_dst_srcs <editor>
 list_dst_srcs () {
-	local editor="$1" f
+	local editor="$1" f files
 
 	if [ "$editor" = "nvim" ] || [ "$editor" = "both" ]; then
+		files="$(tree_files "$nvim_tree")"
 		while IFS= read -r f; do
+			[ -n "$f" ] || continue
 			printf '%s\t%s\n' "$nvim_home/$f" "configs/nvim/$f"
-		done < <(tree_files "$nvim_tree")
+		done <<< "$files"
 	fi
 	if [ "$editor" = "vim" ] || [ "$editor" = "both" ]; then
 		printf '%s\t%s\n' "$HOME/.vimrc" "configs/nvim/init.vim"
+		files="$(tree_files "$nvim_tree")"
 		while IFS= read -r f; do
+			[ -n "$f" ] || continue
 			printf '%s\t%s\n' "$vim_home/$f" "configs/nvim/$f"
-		done < <(tree_files "$nvim_tree")
+		done <<< "$files"
 		if [ -f "$vim_home/autoload/plug.vim" ]; then
 			printf '%s\n' "$vim_home/autoload/plug.vim"
 		fi

@@ -58,6 +58,19 @@ copy_repo () {
 		(cd "$1" && tar -xf -)
 }
 
+# tilde <path>: print the path with $HOME shortened to '~', like the
+# zenmoi output messages do.
+tilde () {
+	case "$1" in
+	"$HOME"/*)
+		echo "~${1#"$HOME"}"
+		;;
+	*)
+		echo "$1"
+		;;
+	esac
+}
+
 # t_run <command...>: run a command unattended and record its exit code
 # and output in the test log.
 t_run () {

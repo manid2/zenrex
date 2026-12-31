@@ -450,6 +450,14 @@ test_push_and_sync () {
 		"pushes the change to the installed suite file"
 	t_run "$repo/zenmoi" status
 	assert_status_in_sync "the pushed files are in sync"
+	t_run "$repo/zenmoi" repo
+	assert_rc 0 "repo is empty after the push"
+	assert_out "All installed files are in sync with zenrex." \
+		"repo reports the pushed files in sync"
+	t_run "$repo/zenmoi" home
+	assert_rc 0 "home is empty after the push"
+	assert_out "All installed files are in sync with zenrex." \
+		"home reports the pushed files in sync"
 
 	# Push does not touch files with local changes, the component
 	# conflicts and is only reported.
