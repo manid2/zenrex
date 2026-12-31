@@ -21,7 +21,9 @@
 # The installed configs and the zenrex repo are synced in both
 # directions: 'zenmoi pull' applies the changes of the installed configs
 # to zenrex, 'zenmoi push' updates the installed configs with the zenrex
-# changes and 'zenmoi sync' does either per component. The direction of
+# changes and 'zenmoi sync' does either per component. 'zenmoi repo'
+# shows the one way diff from zenrex into the installed configs, 'zenmoi
+# home' the one from the installed configs into zenrex. The direction of
 # a change is detected with the baseline store at:
 #   ${XDG_STATE_HOME:-~/.local/state}/zenmoi/baseline
 # that records the sha256 of the content both sides agreed on at the
@@ -38,8 +40,6 @@
 # ~/.local/bin/zenmoi that runs this script of the zenrex repo whose
 # path is recorded in ${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo, so
 # zenmoi can be run from anywhere.
-#
-# Usage: zenmoi [--unattended] install|self|uninstall|reinstall|clear|status|diff|pull|push|sync
 
 # Stop on first error, revert the actions of this run on failure and let
 # the ERR trap fire within functions.
@@ -1481,40 +1481,6 @@ gen_script_args () {
 	done <<< "$state_data"
 }
 
-# Extract destination file paths from diff output.
-# Reads diff output on stdin, prints one destination path per line.
-# A leading '~' is expanded to $HOME.
-# Usage: extract_diff_dests < diff_output
-extract_diff_dests () {
-	local line rest dst
-	while IFS= read -r line; do
-		case "$line" in
-		"diff "*)
-			rest="${line#diff }"
-			dst="${rest#* }"
-			case "$dst" in
-			"~"*) dst="$HOME${dst#\~}" ;;
-			esac
-			printf '%s\n' "$dst"
-			;;
-		esac
-	done
-}
-
-# Check if a gen record's generated file list includes a given destination.
-# Usage: gen_covers_dst <script> <args> <dst>
-gen_covers_dst () {
-	local script="$1" argstr="$2" dst="$3" f
-	# shellcheck disable=SC2086
-	gen_files_of "$script" $argstr
-	for f in "${gen_dsts[@]}"; do
-		if [ "$f" = "$dst" ]; then
-			return 0
-		fi
-	done
-	return 1
-}
-
 cmd_status () {
 	state_load
 	if [ -z "$state_data" ]; then
@@ -1595,14 +1561,46 @@ diff_dst () {
 	fi
 }
 
+# Tell if the direction of a destination belongs to a side of the one
+# way diffs: the home side holds the local changes of the installed
+# files that a pull applies to zenrex, the repo side the zenrex changes
+# and missing files that a push writes to the installed files.
+# Usage: dir_of_side <destination direction> <repo|home>
+dir_of_side () {
+	case "$2" in
+	home)
+		case "$1" in
+		"local change" | conflict)
+			return 0
+			;;
+		esac
+		;;
+	repo)
+		case "$1" in
+		"zenrex change" | missing)
+			return 0
+			;;
+		esac
+		;;
+	esac
+	return 1
+}
+
+# Show the one way diff of a side, both are read only: 'repo' the zenrex
+# changes and missing files that a push writes from zenrex into the
+# installed files, 'home' the local changes that a pull applies from the
+# installed files to zenrex.
+# Usage: cmd_diff <repo|home>
 cmd_diff () {
+	local side="$1"
+
 	state_load
 	if [ -z "$state_data" ]; then
 		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
 		return 0
 	fi
 
-	local found=0 line type source dst class comp i dir
+	local found=0 changed=0 show line type source dst class comp i dir
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
 		csv_read "$line"
@@ -1612,6 +1610,17 @@ cmd_diff () {
 		record_dirs "$type" "$source" "$dst"
 		class="$(record_class)"
 		if [ "$class" = "in sync" ]; then
+			continue
+		fi
+		changed=1
+		show=0
+		for i in "${!R_DIRS[@]}"; do
+			if dir_of_side "${R_DIRS[i]}" "$side"; then
+				show=1
+				break
+			fi
+		done
+		if [ "$show" -eq 0 ]; then
 			continue
 		fi
 		found=1
@@ -1633,22 +1642,27 @@ cmd_diff () {
 		esac
 		for i in "${!R_DSTS[@]}"; do
 			dir="${R_DIRS[i]}"
-			case "$dir" in
-			"in sync")
+			if [ "$dir" = "in sync" ] || ! dir_of_side "$dir" "$side"; then
 				continue
-				;;
-			missing)
+			fi
+			if [ "$dir" = "missing" ]; then
 				msg_warn "Missing: $(tilde "${R_DSTS[i]}")."
-				;;
-			*)
+			else
 				diff_dst "${R_DSTS[i]}" "${R_REPO[i]}" "$source" \
 					"$dir" "$type"
-				;;
-			esac
+			fi
 		done
 	done <<< "$state_data"
 	if [ "$found" -eq 0 ]; then
-		msg_ok "All installed files are in sync with zenrex."
+		if [ "$changed" -eq 1 ] && [ "$side" = home ]; then
+			msg_info "No local changes, the changes are on the zenrex" \
+				"side, run 'zenmoi push'."
+		elif [ "$changed" -eq 1 ] && [ "$side" = repo ]; then
+			msg_info "No zenrex changes, the changes are on the system" \
+				"side, run 'zenmoi pull'."
+		else
+			msg_ok "All installed files are in sync with zenrex."
+		fi
 	fi
 	return "$found"
 }
@@ -1724,66 +1738,6 @@ apply_report () {
 	else
 		msg_info "Nothing to apply."
 	fi
-}
-
-# Apply the records that match the changed destinations of a saved
-# diff file back into the zenrex repo.
-# Usage: pull_diff_dests <destinations>
-pull_diff_dests () {
-	local dsts="$1"
-	local dst_path line type source dst
-	local applied=0 gen_applied=0
-	local gen_applied_scripts=""
-
-	while IFS= read -r dst_path; do
-		[ -n "$dst_path" ] || continue
-		local found=0 match_type="" match_source="" match_dst=""
-		while IFS= read -r line; do
-			[ -n "$line" ] || continue
-			csv_read "$line"
-			type="${fields[0]}"
-			source="${fields[1]}"
-			dst="${fields[2]}"
-
-			if [ "$dst" = "$dst_path" ]; then
-				match_type="$type"
-				match_source="$source"
-				match_dst="$dst"
-				found=1
-				break
-			fi
-			if [ "$type" = "gen" ]; then
-				gen_split "$source"
-				if gen_covers_dst "$gen_script" "$gen_args" "$dst_path"; then
-					match_type="$type"
-					match_source="$source"
-					match_dst="$dst_path"
-					found=1
-					break
-				fi
-			fi
-		done <<< "$state_data"
-
-		if [ "$found" -eq 0 ]; then
-			continue
-		fi
-		type="$match_type"
-		source="$match_source"
-		dst="$match_dst"
-
-		if [ "$type" = "gen" ]; then
-			# Deduplicate: apply each gen script only once.
-			case "$gen_applied_scripts" in
-			*"$source"$'\n'*) continue ;;
-			esac
-			gen_applied_scripts+="$source"$'\n'
-		fi
-		pull_record "$type" "$source" "$dst"
-		applied=$((applied + PULL_COPIED))
-		gen_applied=$((gen_applied + PULL_GENERATORS))
-	done <<< "$dsts"
-
-	apply_report "$applied" "$gen_applied"
 }
 
 # Print how to resolve a conflict of a component.
@@ -1878,30 +1832,13 @@ push_all_dirs () {
 }
 
 # Pull applies the changes of the installed configs to the zenrex repo
-# without asking, 'zenmoi diff' is the review step. Components that
-# changed on both sides conflict and are only reported. A saved diff
-# file pulls only its changed destinations.
-# Usage: cmd_pull [<diff file>]
+# without asking, 'zenmoi home' is the review step. Components that
+# changed on both sides conflict and are only reported.
+# Usage: cmd_pull
 cmd_pull () {
-	local diff_file="${1:-}"
-
-	if [ -n "$diff_file" ] && [ ! -f "$diff_file" ]; then
-		msg_err "Diff file not found: $(tilde "$diff_file")"
-		return 1
-	fi
-
 	state_load
 	if [ -z "$state_data" ]; then
 		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
-		return 0
-	fi
-
-	if [ -n "$diff_file" ]; then
-		pull_diff_dests \
-			"$(extract_diff_dests < "$diff_file" | sort -u)"
-		baselines_refresh
-		baseline_save
-		state_save
 		return 0
 	fi
 
@@ -2216,27 +2153,24 @@ reinstall_record () {
 }
 
 usage () {
-	echo "Usage: zenmoi [--unattended] <command> [option]"
+	echo "Usage: zenmoi <command> [option]"
+	echo ""
+	echo "Commands:"
+	echo "  self              install the zenmoi launcher"
+	echo "  install           install the zenrex components into the home"
+	echo "  uninstall         remove the installed components"
+	echo "  reinstall         uninstall followed by install"
+	echo "  clear             clear zenrex internal state"
+	echo "  status            show the status of the installed files"
+	echo "  repo              diff: zenrex -> installed files, what push applies"
+	echo "  home              diff: installed -> files to zenrex, what pull applies"
+	echo "  pull              pull the changes from installed files to zenrex"
+	echo "  push              push the changes from zenrex to installed files"
+	echo "  sync              pull and push the changes"
 	echo ""
 	echo "Options:"
 	echo "  --unattended      run without asking, applying the defaults"
-	echo "                    like a run with stdin from /dev/null"
-	echo ""
-	echo "Commands:"
-	echo "  install           install the zenrex components into the home"
-	echo "  self              only install the zenmoi launcher to"
-	echo "                    ~/.local/bin"
-	echo "  uninstall          remove the installed components"
-	echo "  reinstall          remove the installed components and install"
-	echo "                    them again from zenrex"
-	echo "  clear              empty the state store for a fresh install"
-	echo "  status             show the sync direction of the installed files"
-	echo "  diff               show the changes of both sides"
-	echo "  pull [<diff file>] apply the changes of the installed files"
-	echo "                    to zenrex"
-	echo "  push               update the installed files with the zenrex"
-	echo "                    changes"
-	echo "  sync               pull and push the changes per component"
+	echo "                    or from environment variables"
 }
 
 main () {
@@ -2309,22 +2243,22 @@ main () {
 		fi
 		cmd_status
 		;;
-	diff)
+	repo | home)
 		shift
 		if [ "$#" -gt 0 ]; then
 			usage >&2
 			exit 1
 		fi
-		cmd_diff || ret=$?
+		cmd_diff "$cmd" || ret=$?
 		exit "$ret"
 		;;
 	pull)
 		shift
-		if [ "$#" -gt 1 ]; then
+		if [ "$#" -gt 0 ]; then
 			usage >&2
 			exit 1
 		fi
-		cmd_pull "${1:-}" || ret=$?
+		cmd_pull || ret=$?
 		exit "$ret"
 		;;
 	push)

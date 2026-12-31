@@ -20,8 +20,9 @@ Layout
 ------
 
 * `zenmoi` - is the installer CLI with the commands `install`, `self`,
-  `uninstall`, `reinstall`, `clear`, `status`, `diff`, `pull`, `push` and
-  `sync`, and the global `--unattended` option that runs without asking.
+  `uninstall`, `reinstall`, `clear`, `status`, `repo`, `home`, `pull`,
+  `push` and `sync`, and the global `--unattended` option that runs
+  without asking.
   It tracks every installed file in its state store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed` as a CSV table
   (type, source, destination) and records the zenrex repo path for
@@ -29,12 +30,15 @@ Layout
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo`. The baseline store at
   `${XDG_STATE_HOME:-~/.local/state}/zenmoi/baseline` records the sha256
   of the content both sides agreed on at the last install, pull, push or
-  sync: `status` and `diff` compare the installed files with their zenrex
-  sources or, for the generated configs, with a fresh regeneration, and
-  with the baseline to report the direction of every change (in sync,
-  local change, zenrex change, conflict or missing). `pull` applies the
-  changes of the installed files to zenrex, `push` updates the installed
-  files with the zenrex changes and `sync` does either per component,
+  sync: `status`, `repo` and `home` compare the installed files with
+  their zenrex sources or, for the generated configs, with a fresh
+  regeneration, and with the baseline to report the direction of every
+  change (in sync, local change, zenrex change, conflict or missing):
+  `repo` shows the one way diff from zenrex to the installed files,
+  what push applies, and `home` the one from the installed files to
+  zenrex, what pull applies. `pull` applies the changes of the
+  installed files to zenrex, `push` updates the installed files with
+  the zenrex changes and `sync` does either per component,
   reporting components that changed on both sides as conflicts. For the
   generated configs zenmoi dispatches to the `list`, `regen` and `apply`
   commands of their generator scripts.
@@ -76,8 +80,9 @@ Rules
   shell and vim. Preferences can be preset with the environment
   variables `ZENMOI_SHELL` and `ZENMOI_EDITOR`.
 * The installed configs are meant to be edited on each machine and the
-  zenrex repo on any machine: `zenmoi status` and `zenmoi diff` show the
-  changes of both sides with their direction, `zenmoi pull` copies the
+  zenrex repo on any machine: `zenmoi status` shows the direction of
+  every change, `zenmoi repo` and `zenmoi home` show the one way diffs,
+  `zenmoi pull` copies the
   changes of the installed configs back into the repo for committing,
   `zenmoi push` updates the installed files with the zenrex changes and
   `zenmoi sync` does either per component. The generators analyze the

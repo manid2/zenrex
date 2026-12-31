@@ -40,7 +40,13 @@ test_usage_and_self () {
 	t_run "$repo/zenmoi" sync --all
 	assert_rc 1 "sync --all exits 1, sync has no options"
 	t_run "$repo/zenmoi" pull --all
-	assert_rc 1 "pull --all exits 1, no diff file is named --all"
+	assert_rc 1 "pull --all exits 1, pull has no options"
+	t_run "$repo/zenmoi" repo --all
+	assert_rc 1 "repo --all exits 1, repo has no options"
+	t_run "$repo/zenmoi" home --all
+	assert_rc 1 "home --all exits 1, home has no options"
+	t_run "$repo/zenmoi" diff
+	assert_rc 1 "diff exits 1, it is replaced by repo and home"
 
 	# The global --unattended option is accepted with any command and
 	# self only installs the launcher, the old install --self form is
@@ -280,14 +286,21 @@ test_status_and_diff () {
 	echo "# local tweak" >> "$HOME/.coloritrc"
 	t_run "$repo/zenmoi" status
 	assert_out "local change" "reports the local changes"
-	t_run "$repo/zenmoi" diff
-	assert_rc 1 "diff exits 1 on differences"
+
+	# home shows the local changes of the installed files, repo reports
+	# that all the changes are on the system side.
+	t_run "$repo/zenmoi" home
+	assert_rc 1 "home exits 1 on the local changes"
 	assert_out "Local change in ~/.coloritrc" "labels the local change"
 	assert_out "pull with 'zenmoi pull'" "hints the pull command"
 	assert_out "diff configs/coloritrc ~/.coloritrc" "prints the diff header"
 	assert_out "diff generated ~/.zshrc" \
 		"prints the header of the generated config"
 	assert_out "# local tweak" "shows the changes"
+	t_run "$repo/zenmoi" repo
+	assert_rc 0 "repo exits 0 with only local changes"
+	assert_out "No zenrex changes, the changes are on the system side" \
+		"reports the changes of the other side"
 	rm "$HOME/.coloritrc"
 	t_run "$repo/zenmoi" status
 	assert_out "missing" "reports the missing copy"
@@ -295,17 +308,31 @@ test_status_and_diff () {
 	# A change of the zenrex repo shows as the other direction: restore
 	# the installed file first so only the repo side changed.
 	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
-	copy_repo "$TEST_ROOT/repo"
-	echo "# repo tweak" >> "$TEST_ROOT/repo/configs/coloritrc"
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	echo "# repo tweak" >> "$repo/configs/coloritrc"
+	t_run "$repo/zenmoi" status
 	assert_out "zenrex change" "reports the changed repo source"
-	t_run "$TEST_ROOT/repo/zenmoi" diff
-	assert_rc 1 "diff exits 1 on the repo change"
+
+	# repo shows only the zenrex change, home only the local changes
+	# that the earlier tweaks left in the other components.
+	t_run "$repo/zenmoi" repo
+	assert_rc 1 "repo exits 1 on the zenrex change"
 	assert_out "Zenrex change in ~/.coloritrc" "labels the zenrex change"
 	assert_out "push with 'zenmoi push'" "hints the push command"
 	assert_out "diff ~/.coloritrc configs/coloritrc" \
 		"prints the reversed diff header"
 	assert_out "# repo tweak" "shows the repo change"
+	if grep -q "diff configs/coloritrc" "$TEST_OUT"; then
+		t_fail "repo does not show the local side"
+	else
+		t_ok "repo does not show the local side"
+	fi
+	t_run "$repo/zenmoi" home
+	assert_rc 1 "home exits 1 on the remaining local changes"
+	if grep -q "diff ~/.coloritrc" "$TEST_OUT"; then
+		t_fail "home does not show the zenrex side"
+	else
+		t_ok "home does not show the zenrex side"
+	fi
 
 	# The records of the older state format with more columns are
 	# migrated on load.
@@ -319,13 +346,10 @@ test_status_and_diff () {
 }
 
 test_pull_and_sync () {
-	# Run zenmoi of a repo copy so that pull does not write into the
-	# real repository.
-	copy_repo "$TEST_ROOT/repo"
 	stub_tool zsh
 	stub_tool colorit
 	stub_tool delta
-	t_run "$TEST_ROOT/repo/zenmoi" install
+	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
 
 	# Local changes of copied, suite and generated configs are pulled
@@ -337,52 +361,52 @@ test_pull_and_sync () {
 	t_run git config --global alias.st status
 	t_run git config --global --unset color.grep.filename
 	t_run git config --global delta.line-numbers true
-	t_run "$TEST_ROOT/repo/zenmoi" pull
+	t_run "$repo/zenmoi" pull
 	assert_rc 0 "pull exits 0"
 	assert_out "Applied ~/.coloritrc to configs/coloritrc" \
 		"reports the applied file"
-	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# local tweak" \
+	assert_grep "$repo/configs/coloritrc" "# local tweak" \
 		"applies the change to the zenrex source"
 	assert_out "Applied ~/.vim/colors.vim to configs/nvim/colors.vim" \
 		"reports the applied suite file"
-	assert_grep "$TEST_ROOT/repo/configs/nvim/colors.vim" "local tweak" \
+	assert_grep "$repo/configs/nvim/colors.vim" "local tweak" \
 		"applies the change to the nvim config tree"
 	assert_out "Applied the changes of ~/.zshrc to" \
 		"reports the applied generator script"
-	assert_grep "$TEST_ROOT/repo/scripts/config/shrex.bash" \
+	assert_grep "$repo/scripts/config/shrex.bash" \
 		"w '# local tweak'" \
 		"applies the change to the generator script"
 	assert_out "Applied the changes of ~/.gitconfig to" \
 		"reports the applied gitconfig generator"
-	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+	assert_grep "$repo/scripts/config/gitconfig.bash" \
 		'cfg core\.editor nvim' "updates the changed key"
-	assert_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+	assert_grep "$repo/scripts/config/gitconfig.bash" \
 		'cfg alias\.st status' "adds the new key"
-	assert_not_grep "$TEST_ROOT/repo/scripts/config/gitconfig.bash" \
+	assert_not_grep "$repo/scripts/config/gitconfig.bash" \
 		'color\.grep\.filename' "removes the removed key"
 	if sed -n '/if has_tool delta/,/fi/p' \
-		"$TEST_ROOT/repo/scripts/config/gitconfig.bash" | \
+		"$repo/scripts/config/gitconfig.bash" | \
 		grep -q 'cfg delta\.line-numbers true'; then
 		t_ok "adds the gated key inside its has_tool block"
 	else
 		t_fail "adds the gated key inside its has_tool block"
 	fi
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	t_run "$repo/zenmoi" status
 	assert_status_in_sync "the pulled files are in sync"
 
 	# Sync pulls the changed config without printing the diff, that is
-	# the job of 'zenmoi diff', and a second sync has nothing left.
+	# the job of 'zenmoi home', and a second sync has nothing left.
 	echo "# another tweak" >> "$HOME/.coloritrc"
-	t_run "$TEST_ROOT/repo/zenmoi" sync
+	t_run "$repo/zenmoi" sync
 	assert_rc 0 "sync exits 0"
-	assert_grep "$TEST_ROOT/repo/configs/coloritrc" "# another tweak" \
+	assert_grep "$repo/configs/coloritrc" "# another tweak" \
 		"sync applies the change to the zenrex source"
 	if grep -q "diff configs/coloritrc" "$TEST_OUT"; then
 		t_fail "sync does not print the diff"
 	else
 		t_ok "sync does not print the diff"
 	fi
-	t_run "$TEST_ROOT/repo/zenmoi" sync
+	t_run "$repo/zenmoi" sync
 	assert_rc 0 "second sync exits 0"
 	assert_out "All installed files are in sync" "reports the sync state"
 
@@ -391,30 +415,32 @@ test_pull_and_sync () {
 	grep -v "source ~/.config/shrex/common/common.sh" "$HOME/.zshrc" > \
 		"$HOME/.zshrc.new"
 	mv "$HOME/.zshrc.new" "$HOME/.zshrc"
-	t_run "$TEST_ROOT/repo/zenmoi" pull
+	t_run "$repo/zenmoi" pull
 	assert_rc 0 "pull of the structural change exits 0"
 	assert_out "need a manual apply" "reports the manual apply"
-	assert_grep "$TEST_ROOT/repo/scripts/config/shrex.bash" \
+	assert_grep "$repo/scripts/config/shrex.bash" \
 		"source_part 'shell common settings'" \
 		"keeps the generator script unchanged"
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	t_run "$repo/zenmoi" status
 	assert_out "local change" "the change stays visible"
 }
 
 test_push_and_sync () {
-	copy_repo "$TEST_ROOT/repo"
 	stub_tool colorit
 	stub_tool lynx
-	t_run "$TEST_ROOT/repo/zenmoi" install
+	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
+	# Keep a pristine copy of the config for the conflict resolution
+	# below, the repo side of the test is modified in place.
+	cp "$repo/configs/coloritrc" "$TEST_ROOT/coloritrc.pristine"
 
 	# Push updates the installed files that did not change with the
 	# zenrex changes.
-	echo "# repo change" >> "$TEST_ROOT/repo/configs/coloritrc"
-	echo "\" repo change" >> "$TEST_ROOT/repo/configs/nvim/colors.vim"
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	echo "# repo change" >> "$repo/configs/coloritrc"
+	echo "\" repo change" >> "$repo/configs/nvim/colors.vim"
+	t_run "$repo/zenmoi" status
 	assert_out "zenrex change" "reports the changed repo sources"
-	t_run "$TEST_ROOT/repo/zenmoi" push
+	t_run "$repo/zenmoi" push
 	assert_rc 0 "push exits 0"
 	assert_out "Pushed configs/coloritrc to ~/.coloritrc" \
 		"reports the pushed config"
@@ -422,14 +448,14 @@ test_push_and_sync () {
 		"pushes the change to the installed file"
 	assert_grep "$HOME/.vim/colors.vim" "repo change" \
 		"pushes the change to the installed suite file"
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	t_run "$repo/zenmoi" status
 	assert_status_in_sync "the pushed files are in sync"
 
 	# Push does not touch files with local changes, the component
 	# conflicts and is only reported.
 	echo "# local tweak" >> "$HOME/.coloritrc"
-	echo "# another repo change" >> "$TEST_ROOT/repo/configs/coloritrc"
-	t_run "$TEST_ROOT/repo/zenmoi" push
+	echo "# another repo change" >> "$repo/configs/coloritrc"
+	t_run "$repo/zenmoi" push
 	assert_rc 1 "push exits 1 on the conflict"
 	assert_out "Conflict in ~/.coloritrc" "reports the conflict"
 	assert_not_grep "$HOME/.coloritrc" "# another repo change" \
@@ -439,12 +465,12 @@ test_push_and_sync () {
 	# conflict by reverting the repo change to the pushed content and
 	# making a local change on top of it, then a repo change of
 	# another component syncs in the same run.
-	cp "$repo/configs/coloritrc" "$TEST_ROOT/repo/configs/coloritrc"
-	echo "# repo change" >> "$TEST_ROOT/repo/configs/coloritrc"
-	cp "$TEST_ROOT/repo/configs/coloritrc" "$HOME/.coloritrc"
+	cp "$TEST_ROOT/coloritrc.pristine" "$repo/configs/coloritrc"
+	echo "# repo change" >> "$repo/configs/coloritrc"
+	cp "$repo/configs/coloritrc" "$HOME/.coloritrc"
 	echo "# local tweak" >> "$HOME/.coloritrc"
-	echo "# repo change" >> "$TEST_ROOT/repo/configs/lynxrc"
-	t_run "$TEST_ROOT/repo/zenmoi" sync
+	echo "# repo change" >> "$repo/configs/lynxrc"
+	t_run "$repo/zenmoi" sync
 	assert_rc 0 "sync exits 0"
 	assert_out "Applied ~/.coloritrc to configs/coloritrc" \
 		"sync pulls the local change"
@@ -452,12 +478,12 @@ test_push_and_sync () {
 		"sync pushes the zenrex change"
 	assert_grep "$HOME/.lynxrc" "# repo change" \
 		"sync writes the zenrex change to the installed file"
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	t_run "$repo/zenmoi" status
 	assert_status_in_sync "sync leaves everything in sync"
 
 	# Sync restores a missing installed file from zenrex.
 	rm "$HOME/.coloritrc"
-	t_run "$TEST_ROOT/repo/zenmoi" sync
+	t_run "$repo/zenmoi" sync
 	assert_rc 0 "sync exits 0"
 	assert_out "Restored configs/coloritrc to ~/.coloritrc" \
 		"sync restores the missing file"
@@ -465,27 +491,26 @@ test_push_and_sync () {
 	# Both sides of the same component changed: an unattended sync
 	# reports the conflict and changes neither side.
 	echo "# local edit 2" >> "$HOME/.coloritrc"
-	echo "# repo edit 2" >> "$TEST_ROOT/repo/configs/coloritrc"
-	t_run "$TEST_ROOT/repo/zenmoi" sync
+	echo "# repo edit 2" >> "$repo/configs/coloritrc"
+	t_run "$repo/zenmoi" sync
 	assert_rc 1 "sync exits 1 on the conflict"
 	assert_out "run 'zenmoi reinstall'" "hints the reinstall"
 	assert_out "git checkout -- configs/coloritrc" \
 		"hints reverting the zenrex change"
 	assert_grep "$HOME/.coloritrc" "# local edit 2" \
 		"keeps the local change"
-	assert_not_grep "$TEST_ROOT/repo/configs/coloritrc" "# local edit 2" \
+	assert_not_grep "$repo/configs/coloritrc" "# local edit 2" \
 		"keeps the zenrex change"
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	t_run "$repo/zenmoi" status
 	assert_out "conflict" "status reports the conflict"
 }
 
 test_reinstall () {
-	copy_repo "$TEST_ROOT/repo"
 	stub_tool colorit
 	# A config that was not installed by zenmoi, e.g. an existing
 	# gitconfig the user kept, is not touched by a reinstall.
 	echo "# foreign gitconfig" > "$HOME/.gitconfig"
-	t_run "$TEST_ROOT/repo/zenmoi" install
+	t_run "$repo/zenmoi" install
 	assert_rc 0 "install exits 0"
 	assert_out "Skip: ~/.gitconfig already exists" \
 		"skips the existing gitconfig"
@@ -498,13 +523,13 @@ test_reinstall () {
 	echo "# local tweak" >> "$HOME/.coloritrc"
 	echo "# local tweak" >> "$HOME/.config/shrex/common/common.sh"
 	echo "# local gitconfig tweak" >> "$HOME/.gitconfig"
-	t_run "$TEST_ROOT/repo/zenmoi" reinstall
+	t_run "$repo/zenmoi" reinstall
 	assert_rc 0 "reinstall exits 0"
 	assert_out "Backed up ~/.coloritrc to" "backs up the modified file"
-	assert_same "$HOME/.coloritrc" "$TEST_ROOT/repo/configs/coloritrc" \
+	assert_same "$HOME/.coloritrc" "$repo/configs/coloritrc" \
 		"restores the modified file from zenrex"
 	assert_same "$HOME/.config/shrex/common/common.sh" \
-		"$TEST_ROOT/repo/configs/shrex/common/common.sh" \
+		"$repo/configs/shrex/common/common.sh" \
 		"restores the modified config dir file"
 	if ls "$HOME/.coloritrc.bak."* > /dev/null 2>&1; then
 		t_ok "keeps the backup of the modified file"
@@ -523,7 +548,7 @@ test_reinstall () {
 	else
 		t_ok "does not back up the untracked config"
 	fi
-	t_run "$TEST_ROOT/repo/zenmoi" status
+	t_run "$repo/zenmoi" status
 	assert_status_in_sync "reinstall leaves everything in sync"
 }
 

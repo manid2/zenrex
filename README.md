@@ -84,12 +84,15 @@ columns: type, source and destination, and the baseline store next to it
 records the sha256 of the content both sides agreed on at the last install,
 pull, push or sync. Comparing both sides with that baseline tells the
 direction of every change, and `zenmoi status` reports each component as
-in sync, local change, zenrex change, conflict or missing while `zenmoi
-diff` shows the changes of both sides with their direction:
+in sync, local change, zenrex change, conflict or missing. The one way
+diffs show the changes of one side: `zenmoi repo` the zenrex changes
+that a push writes to the installed files and `zenmoi home` the local
+changes that a pull applies to zenrex:
 
 ```bash
 ./zenmoi status # show the sync direction of the installed files
-./zenmoi diff   # show the changes of both sides
+./zenmoi repo   # show the diff from zenrex to the installed files
+./zenmoi home   # show the diff from the installed files to zenrex
 ```
 
 The installed configs are meant to be freely edited and adapted on each

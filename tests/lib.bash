@@ -17,9 +17,14 @@ tests_failed=0
 # new_test_env [login_shell]: create an isolated environment with a
 # deterministic command set. Tool stubs are added with stub_tool so that
 # the config generation of a tool is only done when a test wants it.
+# The tests run against a copy of the repository: bash reads scripts
+# lazily, so executing them straight from the working tree breaks when
+# an editor rewrites them while the tests run.
 new_test_env () {
 	TEST_ROOT="$(mktemp -d)"
 	mkdir -p "$TEST_ROOT/bin" "$TEST_ROOT/home"
+	copy_repo "$TEST_ROOT/repo"
+	repo="$TEST_ROOT/repo"
 	TEST_OUT="$TEST_ROOT/out.log"
 	TEST_RC=""
 	export HOME="$TEST_ROOT/home"
@@ -43,9 +48,10 @@ stub_tool () {
 	chmod +x "$TEST_ROOT/bin/$1"
 }
 
-# copy_repo <dest>: copy the repository for a test run of its zenmoi.
-# The .git and node_modules directories are not needed to run zenmoi and
-# copying them is slow, they hold most of the files of the repository.
+# copy_repo <dest>: copy the repository for a test run of its zenmoi,
+# called by new_test_env. The .git and node_modules directories are not
+# needed to run zenmoi and copying them is slow, they hold most of the
+# files of the repository.
 copy_repo () {
 	mkdir -p "$1"
 	(cd "$repo" && tar -cf - --exclude=.git --exclude=node_modules .) | \
