@@ -1,4 +1,4 @@
-# shellcheck disable=all
+# shellcheck shell=bash disable=SC1090
 # source local git-sh-prompt script
 if [ -f ~/.local/lib/git-sh-prompt ]; then
     # git ps1 options

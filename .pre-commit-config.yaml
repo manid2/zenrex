@@ -13,6 +13,7 @@ repos:
         name: shellcheck
         # shellcheck does not support zsh, zsh files use zsh-lint.
         exclude: \.zsh$
+        args: ["--external-sources"]
   - repo: local
     hooks:
       - id: markdownlint

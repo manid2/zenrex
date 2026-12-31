@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=all
+# shellcheck shell=bash disable=SC1090,SC2034,SC2059
 # zsh plugins file, to be sourced into ~/.zshrc
 
 enable_plugins() {
@@ -36,26 +36,7 @@ enable_command_not_found() {
 	fi
 }
 
-init_zoxide() {
-	command -v zoxide >/dev/null 2>&1 || return 0
-	# zsh-lint disable=security/eval -- init output of zoxide
-	eval "$(zoxide init zsh)"
-}
-
-init_conda() {
-	command -v conda >/dev/null 2>&1 || return 0
-
-	conda config --set changeps1 False
-	conda config --set auto_activate False
-	# zsh-lint disable=security/eval -- hook output of conda
-	eval "$(conda 'shell.zsh' 'hook')"
-	conda deactivate
-	#conda env config vars set VIRTUAL_ENV=$CONDA_DEFAULT_ENV
-}
-
 enable_plugins
 enable_command_not_found
-init_zoxide
-init_conda
 
 source_plugins "zsh"

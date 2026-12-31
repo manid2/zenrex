@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=all
+# shellcheck shell=bash disable=SC1090,SC2034,SC2059
 # zsh options file, to be sourced into ~/.zshrc
 
 setopt autocd              # change directory just by typing its name

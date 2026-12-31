@@ -9,8 +9,6 @@ function! s:YPGetSystemClipboard(rw)
 	let l:clip_cmd = ''
 	let l:clip_cmd_args = ''
 
-	" TODO: handle cases where xclip is not available use alternatives
-	" i.e. xsel, tmux, gnu screen
 	if executable('xclip')
 		let l:clip_cmd = 'xclip'
 		let l:clip_cmd_args = ' -selection clipboard'
@@ -18,6 +16,20 @@ function! s:YPGetSystemClipboard(rw)
 			let l:clip_cmd_args .= ' -i'
 		elseif a:rw == 'r'
 			let l:clip_cmd_args .= ' -o'
+		endif
+	elseif executable('xsel')
+		let l:clip_cmd = 'xsel'
+		let l:clip_cmd_args = ' --clipboard'
+		if a:rw == 'w'
+			let l:clip_cmd_args .= ' -i'
+		elseif a:rw == 'r'
+			let l:clip_cmd_args .= ' -o'
+		endif
+	elseif executable('tmux')
+		if a:rw == 'w'
+			let l:clip_cmd = 'tmux load-buffer -'
+		elseif a:rw == 'r'
+			let l:clip_cmd = 'tmux save-buffer -'
 		endif
 	elseif has('macunix')
 		if a:rw == 'w'

@@ -343,6 +343,8 @@ alias grfl='git reflog --pretty=raw | tig --pretty=raw'
 # git merge back commits
 alias gmb='git_merge_back1'
 
-# TODO Add git filter-repo
+# git filter-repo
 # Refer: https://github.com/newren/git-filter-repo
-# git filter-repo --subdirectory-filter --force wca-cli-native
+alias gfr='git filter-repo'
+# Rewrite history to a subdirectory (run from repo root):
+#   git filter-repo --subdirectory-filter <path> --force

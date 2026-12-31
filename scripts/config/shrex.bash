@@ -8,7 +8,6 @@
 # Both rc files load the common shell settings from shrex and their own
 # parts from bashrex or zshrex, only the shell specific header differs.
 #
-#
 # Without a shell argument the rc of the login shell is used, this is the
 # unattended default. The zenmoi installer asks for the preferred shell in
 # an interactive install and passes it to this script.
@@ -22,6 +21,7 @@
 # regenerate the rc before it replaces this file.
 #
 # Usage: shrex.bash install|uninstall|list|diff|apply [bash|zsh] [--all]
+#        shrex.bash regen <mirror> [bash|zsh]
 
 # Stop on first error.
 set -e
@@ -72,45 +72,18 @@ gen_header () {
 	case "$1" in
 	bash)
 		w '#!/bin/bash'
-		w '# shellcheck disable=SC1090'
-		w '#'
-		w '# Root bashrc, contains sym links to logically grouped settings'
-		blank
-		w '# Do nothing in non-interactive session as invoked by scp using sshd'
-		# shellcheck disable=SC2016  # generated content, $- must stay literal
-		w 'case $- in'
-		w '	*i*) ;;'
-		w '	*) return ;;'
-		w 'esac'
-		blank
-		w '# Control bash history'
-		w 'HISTCONTROL=ignoreboth # ignore duplicatess and commands with lead space'
-		w 'HISTSIZE=1000          # no. of cmds stored in memory in present bash session'
-		w 'HISTFILESIZE=2000      # no. of cmds at startup + no. of cmds at session end'
-		w 'shopt -s histappend    # append to previous history'
-		blank
-		w '# Check window size after each command, if necessary, updates LINES & COLUMNS'
-		w 'shopt -s checkwinsize'
-		blank
-		w '# Make less more friendly for non-text input files, see lesspipe(1)'
-		# shellcheck disable=SC2016  # generated content, $ must stay literal
-		w '[ -x /usr/bin/lesspipe ] && eval "$(SHELL=/bin/sh lesspipe)"'
-		blank
-		w '# Enable programmable completion features'
-		w 'if ! shopt -oq posix; then'
-		w '	if [ -f /usr/share/bash-completion/bash_completion ]; then'
-		w '		source /usr/share/bash-completion/bash_completion'
-		w '	elif [ -f /etc/bash_completion ]; then'
-		w '		source /etc/bash_completion'
-		w '	fi'
-		w 'fi'
 		;;
 	zsh)
 		w '#!/bin/zsh'
-		w '#'
-		w '# shellcheck shell=bash disable=SC1090'
 		;;
 	esac
+	blank
+	w '# Do nothing in non-interactive session as invoked by scp using sshd'
+	# shellcheck disable=SC2016  # generated content, $- must stay literal
+	w 'case $- in'
+	w '	*i*) ;;'
+	w '	*) return ;;'
+	w 'esac'
 }
 
 # gen_rc generates the rc file of a shell into the temp file.
@@ -119,14 +92,12 @@ gen_rc () {
 	local parts=()
 
 	# Config parts of the shell in source order.
-	case "$shell" in
-	bash)
-		parts=(options keymaps configs completions local aliases plugins prompt)
-		;;
-	zsh)
-		parts=(options keymaps configs completions local aliases prompt plugins)
-		;;
-	esac
+	local common_parts=(options keymaps configs completions local aliases)
+	if [ "$shell" = "zsh" ]; then
+		parts=("${common_parts[@]}" prompt plugins)
+	else
+		parts=("${common_parts[@]}" plugins prompt)
+	fi
 
 	gen_header "$shell"
 	blank
@@ -143,6 +114,7 @@ gen_rc () {
 usage () {
 	echo "Usage: shrex.bash install|uninstall|list|diff|apply" \
 		"[bash|zsh] [--all]" >&2
+	echo "       shrex.bash regen <mirror> [bash|zsh]" >&2
 }
 
 # login_shell prints the login shell of the user, bash when unknown.
@@ -177,6 +149,17 @@ regen_rc () {
 		;;
 	esac
 	[ -f "$out" ]
+}
+
+# regen_rc_mirror regenerates the rc of a shell into a mirror directory
+# at its absolute destination path, the installer uses it to diff, hash
+# and push the fresh content of its records.
+# Usage: regen_rc_mirror <mirror> <shell>
+regen_rc_mirror () {
+	local mirror="$1" shell="$2" out
+	out="$mirror$(conf_of "$shell")"
+	mkdir -p "$(dirname "$out")"
+	regen_rc "$out" "$shell"
 }
 
 # diff_rc shows the changes of the rc of a shell against a fresh
@@ -331,7 +314,7 @@ apply_rc () {
 	sed 's/^/  - /' "$d/removed"
 
 	if [ "$all" -ne 1 ]; then
-		if [ ! -t 0 ]; then
+		if ! is_interactive; then
 			echo "Skip: $(tilde "$conf"), run with --all to apply without asking."
 			rm -rf "$d"
 			exit "$EXIT_SKIP"
@@ -391,9 +374,17 @@ regen_patched_rc () {
 }
 
 main () {
-	local cmd="${1:-}" shell="" all=0 arg conf
+	local cmd="${1:-}" mirror="" shell="" all=0 arg conf
 
 	shift
+	if [ "$cmd" = "regen" ]; then
+		if [ $# -lt 1 ]; then
+			usage
+			exit "$EXIT_ERROR"
+		fi
+		mirror="$1"
+		shift
+	fi
 	for arg in "$@"; do
 		case "$arg" in
 		bash | zsh)
@@ -435,6 +426,9 @@ main () {
 		;;
 	list)
 		echo "$conf"
+		;;
+	regen)
+		regen_rc_mirror "$mirror" "$shell"
 		;;
 	diff)
 		diff_rc "$shell"

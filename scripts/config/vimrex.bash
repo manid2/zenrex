@@ -20,6 +20,7 @@
 # it is downloaded by the tools setup and not part of zenrex.
 #
 # Usage: vimrex.bash install|uninstall|list|diff|apply [vim|nvim|both] [--all]
+#        vimrex.bash regen <mirror> [vim|nvim|both]
 
 # Stop on first error.
 set -e
@@ -85,7 +86,7 @@ prepare_path () {
 		rm "$dst"
 		return 0
 	fi
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		echo "Skip: $(tilde "$dst") already exists."
 		return 1
 	fi
@@ -111,7 +112,7 @@ prepare_tree_root () {
 		rm "$root"
 		return 0
 	fi
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		echo "Skip: $(tilde "$root") is a link."
 		return 1
 	fi
@@ -152,7 +153,7 @@ prepare_dir () {
 		return 0
 		;;
 	esac
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		echo "Skip: $(tilde "$dst") is a link."
 		return 1
 	fi
@@ -345,21 +346,29 @@ uninstall_vimrex () {
 
 # list_dst_srcs prints the destination files of the suite with their
 # repo source, tab separated. The vim-plug manager has no source, it is
-# downloaded by the tools setup and not part of zenrex.
+# downloaded by the tools setup and not part of zenrex. The tree files
+# are buffered with a command substitution before they are printed: the
+# writes go into the pipe of the caller and the SIGCHLD of an exiting
+# process substitution child can interrupt them with an 'Interrupted
+# system call' error.
 # Usage: list_dst_srcs <editor>
 list_dst_srcs () {
-	local editor="$1" f
+	local editor="$1" f files
 
 	if [ "$editor" = "nvim" ] || [ "$editor" = "both" ]; then
+		files="$(tree_files "$nvim_tree")"
 		while IFS= read -r f; do
+			[ -n "$f" ] || continue
 			printf '%s\t%s\n' "$nvim_home/$f" "configs/nvim/$f"
-		done < <(tree_files "$nvim_tree")
+		done <<< "$files"
 	fi
 	if [ "$editor" = "vim" ] || [ "$editor" = "both" ]; then
 		printf '%s\t%s\n' "$HOME/.vimrc" "configs/nvim/init.vim"
+		files="$(tree_files "$nvim_tree")"
 		while IFS= read -r f; do
+			[ -n "$f" ] || continue
 			printf '%s\t%s\n' "$vim_home/$f" "configs/nvim/$f"
-		done < <(tree_files "$nvim_tree")
+		done <<< "$files"
 		if [ -f "$vim_home/autoload/plug.vim" ]; then
 			printf '%s\n' "$vim_home/autoload/plug.vim"
 		fi
@@ -434,7 +443,7 @@ apply_suite () {
 			continue
 		fi
 		if [ "$all" -ne 1 ]; then
-			if [ ! -t 0 ]; then
+			if ! is_interactive; then
 				echo "Skip: $(tilde "$dst"), run with --all to apply without asking."
 				skipped=1
 				continue
@@ -462,12 +471,21 @@ apply_suite () {
 usage () {
 	echo "Usage: vimrex.bash install|uninstall|list|diff|apply" \
 		"[vim|nvim|both] [--all]" >&2
+	echo "       vimrex.bash regen <mirror> [vim|nvim|both]" >&2
 }
 
 main () {
-	local cmd="${1:-}" editor="" all=0 arg
+	local cmd="${1:-}" mirror="" editor="" all=0 arg
 
 	shift
+	if [ "$cmd" = "regen" ]; then
+		if [ $# -lt 1 ]; then
+			usage
+			exit "$EXIT_ERROR"
+		fi
+		mirror="$1"
+		shift
+	fi
 	for arg in "$@"; do
 		case "$arg" in
 		vim | nvim | both)
@@ -500,6 +518,9 @@ main () {
 		;;
 	list)
 		list_dst_srcs "$editor"
+		;;
+	regen)
+		regen_suite "$mirror" "$editor"
 		;;
 	diff)
 		diff_suite "$editor"
