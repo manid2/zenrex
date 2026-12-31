@@ -83,6 +83,14 @@ alias nvdiff='nvim -d'
 alias nvr='nvim -R'
 alias nvrm='nvim -RM'
 
-# TODO: add hexdump aliases
-# TODO: add tar aliases
-# TODO: add find aliases
+# hexdump aliases
+alias hd='hexdump -C' # hex dump with ascii
+
+# tar aliases
+alias tarc='tar -czvf' # create compressed archive
+alias tarx='tar -xzvf' # extract compressed archive
+alias tart='tar -tzvf' # list compressed archive
+
+# find aliases
+alias ff='find . -type f -name'   # find file by name
+alias fdir='find . -type d -name' # find directory by name

@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=1090 disable=SC2034
+# shellcheck shell=bash disable=SC1090,SC2034
 # zsh keymaps file, to be sourced into ~/.zshrc
 
 # configure key keybindings

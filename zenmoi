@@ -739,7 +739,7 @@ gen_item () {
 
 	if state_has "$target"; then
 		if [ -e "$target" ] || [ -L "$target" ]; then
-			if gen_diff_in_sync "$script" "$args_str"; then
+			if gen_diff_target_in_sync "$script" "$args_str" "$target"; then
 				# Already installed and in sync with a fresh
 				# regeneration.
 				return 0
@@ -1131,13 +1131,28 @@ cmd_clear () {
 	msg_info "Run 'zenmoi install' to record a fresh install."
 }
 
-# Check if the config a generator installed matches a fresh regeneration
-# by running its diff command quietly.
-# Usage: gen_diff_in_sync <script> <args>
-gen_diff_in_sync () {
-	local script="$1" argstr="$2"
+# Check if the config <target> a generator installed matches a fresh
+# regeneration by running its diff command and checking whether <target>
+# is among the destinations it reports as changed. Some generators (e.g.
+# vimrex) manage a whole suite of files but are recorded with a single
+# target, so the diff exit code alone does not tell whether <target>
+# itself diverged: it is non-zero when any file of the suite differs.
+# <target> may be a file or a directory; a destination inside a target
+# directory counts as a change of that target.
+# Usage: gen_diff_target_in_sync <script> <args> <target>
+gen_diff_target_in_sync () {
+	local script="$1" argstr="$2" target="$3" dst
 	# shellcheck disable=SC2086
-	bash "$repo/scripts/config/$script" diff $argstr > /dev/null 2>&1
+	while IFS= read -r dst; do
+		[ -n "$dst" ] || continue
+		if [ "$dst" = "$target" ]; then
+			return 1
+		fi
+		case "$dst" in
+		"$target"/*) return 1 ;;
+		esac
+	done < <(bash "$repo/scripts/config/$script" diff $argstr 2>/dev/null | extract_diff_dests)
+	return 0
 }
 
 # Print the sync state of a copied file by comparing it with its zenrex
@@ -1166,7 +1181,7 @@ gen_status () {
 		return 0
 	fi
 	gen_split "$source"
-	if gen_diff_in_sync "$gen_script" "$gen_args"; then
+	if gen_diff_target_in_sync "$gen_script" "$gen_args" "$target"; then
 		echo "in sync"
 	else
 		echo "diverged"
@@ -1186,7 +1201,7 @@ gen_in_sync () {
 				return 1
 			fi
 			gen_split "${fields[1]}"
-			if gen_diff_in_sync "$gen_script" "$gen_args"; then
+			if gen_diff_target_in_sync "$gen_script" "$gen_args" "$target"; then
 				return 0
 			fi
 			return 1

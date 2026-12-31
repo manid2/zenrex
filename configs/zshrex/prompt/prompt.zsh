@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=all
+# shellcheck shell=bash disable=SC1090,SC2034,SC2059
 # zsh prompt file, to be sourced into ~/.zshrc
 
 # Variable to identify the chroot for display in prompt
@@ -31,6 +31,36 @@ venv_info () {
 			return 0
 		fi
 	done
+}
+
+# Format elapsed time of the last command into a human readable string.
+# Sets _gps1_time_str (empty when nothing was timed) and clears _gps1_timer.
+_gps1_cmd_time () {
+	_gps1_time_str=""
+	[[ -n "$_gps1_timer" ]] || return 0
+	local _gps1_us=$(( ${EPOCHREALTIME//./} - _gps1_timer ))  # microseconds
+	if (( _gps1_us < 1000000 )); then
+		# less than a second -> milliseconds
+		_gps1_time_str="$(( _gps1_us / 1000 ))ms"
+	elif (( _gps1_us < 60000000 )); then
+		# less than a minute -> seconds (one decimal)
+		local _gps1_s=$(( _gps1_us / 1000000 ))
+		local _gps1_rem=$(( (_gps1_us % 1000000) / 100000 ))
+		if (( _gps1_rem > 0 )); then
+			_gps1_time_str="${_gps1_s}.${_gps1_rem}s"
+		else
+			_gps1_time_str="${_gps1_s}s"
+		fi
+	elif (( _gps1_us < 3600000000 )); then
+		# less than an hour -> minutes:seconds
+		local _gps1_s=$(( _gps1_us / 1000000 ))
+		_gps1_time_str="$(( _gps1_s / 60 ))m $(( _gps1_s % 60 ))s"
+	else
+		# hours:minutes:seconds
+		local _gps1_s=$(( _gps1_us / 1000000 ))
+		_gps1_time_str="$(( _gps1_s / 3600 ))h $(( (_gps1_s % 3600) / 60 ))m $(( _gps1_s % 60 ))s"
+	fi
+	_gps1_timer=""
 }
 
 # set a fancy prompt (non-color, unless we know we "want" color)
@@ -87,7 +117,11 @@ if [[ "$color_prompt" == yes ]]; then
 	# [date time] in dd-Mon-yyyy H:M:S.ms in 24 hr format
 	PROMPT+=$'(%F{magenta}%D{%d-%b-%Y %H:%M:%S.%.}%f$_user_color)$uc_bdl_h'
 
-	# TODO Add time taken for a command in prompt
+	# time taken for the last command (human readable)
+	_gps1_cmd_time
+	if [[ -n "$_gps1_time_str" ]]; then
+		PROMPT+=$'(%F{yellow}${_gps1_time_str}%f$_user_color)$uc_bdl_h'
+	fi
 
 	# last command exit code with color
 	PROMPT+=$'(%(?.%F{green}%?%f.%F{red}%?%f)$_user_color)'
@@ -111,6 +145,11 @@ case "$TERM" in
 esac
 
 new_line_before_prompt=yes
+
+# Record the start time (microseconds since epoch) when a command begins.
+preexec() {
+	_gps1_timer=${EPOCHREALTIME//./}
+}
 
 precmd () {
 	# Print the previously configured title

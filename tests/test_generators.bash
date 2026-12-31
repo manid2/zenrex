@@ -17,8 +17,8 @@ test_shrex_generates_bashrc () {
 	assert_rc 0 "install bash exits 0"
 	assert_file "$BASHRC_PATH" "bashrc is a generated real file"
 	assert_grep "$BASHRC_PATH" '^#!/bin/bash' "bashrc has the bash shebang"
-	assert_grep "$BASHRC_PATH" 'HISTCONTROL=ignoreboth' \
-		"bashrc has the bash history settings"
+	assert_grep "$BASHRC_PATH" 'source ~/.config/bashrex/options/options.bash' \
+		"bashrc loads the bash options"
 	assert_grep "$BASHRC_PATH" 'source ~/.config/bashrex/plugins/plugins.bash' \
 		"bashrc loads the bashrex plugins"
 	assert_grep "$BASHRC_PATH" 'source ~/.config/bashrex/prompt/prompt.bash' \

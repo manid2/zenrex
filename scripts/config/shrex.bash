@@ -8,7 +8,6 @@
 # Both rc files load the common shell settings from shrex and their own
 # parts from bashrex or zshrex, only the shell specific header differs.
 #
-#
 # Without a shell argument the rc of the login shell is used, this is the
 # unattended default. The zenmoi installer asks for the preferred shell in
 # an interactive install and passes it to this script.
@@ -72,45 +71,18 @@ gen_header () {
 	case "$1" in
 	bash)
 		w '#!/bin/bash'
-		w '# shellcheck disable=SC1090'
-		w '#'
-		w '# Root bashrc, contains sym links to logically grouped settings'
-		blank
-		w '# Do nothing in non-interactive session as invoked by scp using sshd'
-		# shellcheck disable=SC2016  # generated content, $- must stay literal
-		w 'case $- in'
-		w '	*i*) ;;'
-		w '	*) return ;;'
-		w 'esac'
-		blank
-		w '# Control bash history'
-		w 'HISTCONTROL=ignoreboth # ignore duplicatess and commands with lead space'
-		w 'HISTSIZE=1000          # no. of cmds stored in memory in present bash session'
-		w 'HISTFILESIZE=2000      # no. of cmds at startup + no. of cmds at session end'
-		w 'shopt -s histappend    # append to previous history'
-		blank
-		w '# Check window size after each command, if necessary, updates LINES & COLUMNS'
-		w 'shopt -s checkwinsize'
-		blank
-		w '# Make less more friendly for non-text input files, see lesspipe(1)'
-		# shellcheck disable=SC2016  # generated content, $ must stay literal
-		w '[ -x /usr/bin/lesspipe ] && eval "$(SHELL=/bin/sh lesspipe)"'
-		blank
-		w '# Enable programmable completion features'
-		w 'if ! shopt -oq posix; then'
-		w '	if [ -f /usr/share/bash-completion/bash_completion ]; then'
-		w '		source /usr/share/bash-completion/bash_completion'
-		w '	elif [ -f /etc/bash_completion ]; then'
-		w '		source /etc/bash_completion'
-		w '	fi'
-		w 'fi'
 		;;
 	zsh)
 		w '#!/bin/zsh'
-		w '#'
-		w '# shellcheck shell=bash disable=SC1090'
 		;;
 	esac
+	blank
+	w '# Do nothing in non-interactive session as invoked by scp using sshd'
+	# shellcheck disable=SC2016  # generated content, $- must stay literal
+	w 'case $- in'
+	w '	*i*) ;;'
+	w '	*) return ;;'
+	w 'esac'
 }
 
 # gen_rc generates the rc file of a shell into the temp file.
@@ -119,14 +91,12 @@ gen_rc () {
 	local parts=()
 
 	# Config parts of the shell in source order.
-	case "$shell" in
-	bash)
-		parts=(options keymaps configs completions local aliases plugins prompt)
-		;;
-	zsh)
-		parts=(options keymaps configs completions local aliases prompt plugins)
-		;;
-	esac
+	local common_parts=(options keymaps configs completions local aliases)
+	if [ "$shell" = "zsh" ]; then
+		parts=("${common_parts[@]}" prompt plugins)
+	else
+		parts=("${common_parts[@]}" plugins prompt)
+	fi
 
 	gen_header "$shell"
 	blank
