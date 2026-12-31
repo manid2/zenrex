@@ -16,21 +16,30 @@
 # installed file is tracked in the state store at:
 #   ${XDG_STATE_HOME:-~/.local/state}/zenmoi/installed
 # as a CSV table with one record per line and the columns: type, source
-# and destination. No checksums are recorded, 'zenmoi status' and
-# 'zenmoi diff' compare the installed files with their zenrex sources
-# or, for the generated configs, with a fresh regeneration, so a change
-# on either side shows up directly and 'zenmoi apply' copies the user's
-# changes back into the zenrex repo. The generator scripts in
-# scripts/config/ know how their generated configs are regenerated,
-# listed, diffed and applied, zenmoi only dispatches to their list,
-# diff and apply commands.
+# and destination.
+#
+# The installed configs and the zenrex repo are synced in both
+# directions: 'zenmoi pull' applies the changes of the installed configs
+# to zenrex, 'zenmoi push' updates the installed configs with the zenrex
+# changes and 'zenmoi sync' does either per component. The direction of
+# a change is detected with the baseline store at:
+#   ${XDG_STATE_HOME:-~/.local/state}/zenmoi/baseline
+# that records the sha256 of the content both sides agreed on at the
+# last install, pull, push or sync: an installed file that differs from
+# its baseline holds a local change, a zenrex source or a fresh
+# regeneration that differs from it holds a zenrex change and a
+# component that changed on both sides conflicts and is left for the
+# user to resolve, e.g. with 'zenmoi reinstall' or by reverting the
+# zenrex changes. The generator scripts in scripts/config/ know how
+# their generated configs are regenerated, listed and applied, zenmoi
+# dispatches to their list, regen and apply commands.
 #
 # 'zenmoi self' only installs a small launcher script to
 # ~/.local/bin/zenmoi that runs this script of the zenrex repo whose
 # path is recorded in ${XDG_STATE_HOME:-~/.local/state}/zenmoi/repo, so
 # zenmoi can be run from anywhere.
 #
-# Usage: zenmoi install|self|uninstall|clear|status|diff|apply [--all]|sync
+# Usage: zenmoi [--unattended] install|self|uninstall|reinstall|clear|status|diff|pull|push|sync
 
 # Stop on first error, revert the actions of this run on failure and let
 # the ERR trap fire within functions.
@@ -45,6 +54,7 @@ xdg_state="${XDG_STATE_HOME:-$HOME/.local/state}"
 
 state_dir="$xdg_state/zenmoi"
 state_file="$state_dir/installed"
+baseline_file="$state_dir/baseline"
 log_file="$state_dir/log"
 repo_file="$state_dir/repo"
 
@@ -52,10 +62,20 @@ repo_file="$state_dir/repo"
 # actions of a run succeeded.
 state_data=""
 
+# Baseline records in memory: the sha256 of the content both sides
+# agreed on at the last install, pull, push or sync, one per
+# destination file.
+baseline_data=""
+
 # Actions of this run, used to revert them on failure.
 run_file="$(mktemp)"
 
-trap 'rm -f "$run_file"' EXIT
+# Mirror directories of the fresh regenerations of this run and their
+# cache, keyed by the gen source column. Removed at exit.
+mirror_root="$(mktemp -d)"
+mirror_data=""
+
+trap 'rm -f "$run_file"; rm -rf "$mirror_root"' EXIT
 trap 'revert_run' ERR
 
 # Colors of the messages, disabled when the output is not a terminal or
@@ -92,6 +112,13 @@ msg_err () {
 	printf '%s%s%s\n' "$C_ERR" "$*" "$C_OFF" >&2
 }
 
+# Check if the run is interactive, i.e. stdin is a terminal and the
+# unattended mode is not preset with the --unattended option or the
+# ZENMOI_UNATTENDED environment variable.
+is_interactive () {
+	[ -z "${ZENMOI_UNATTENDED:-}" ] && [ -t 0 ]
+}
+
 # GNU stat uses '-c %Y' for the modification time, BSD stat '-f %m'.
 if stat -c %Y /dev/null > /dev/null 2>&1; then
 	MTIME=(stat -c %Y)
@@ -102,6 +129,13 @@ fi
 # GNU date supports '-d @epoch', BSD date needs '-r epoch'.
 if date --version > /dev/null 2>&1; then
 	DATE_IS_GNU=1
+fi
+
+# GNU coreutils spell sha256 'sha256sum', macOS 'shasum -a 256'.
+if sha256sum /dev/null > /dev/null 2>&1; then
+	SHA256=(sha256sum)
+else
+	SHA256=(shasum -a 256)
 fi
 
 # Print a path with $HOME shortened to '~'.
@@ -171,7 +205,7 @@ ask_pref () {
 	local valid="$*" reply choices
 	choices="[${*// /|}]"
 
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		# Unattended install, apply the default.
 		echo "$default"
 		return 0
@@ -236,6 +270,12 @@ file_mtime () {
 	"${MTIME[@]}" "$1"
 }
 
+# Print the sha256 of a file.
+# Usage: sha_of <file>
+sha_of () {
+	"${SHA256[@]}" "$1" | awk '{ print $1 }'
+}
+
 # Print an epoch timestamp as YYYY-MM-DD HH:MM in UTC.
 # Usage: fmt_ts <epoch>
 fmt_ts () {
@@ -297,6 +337,7 @@ log_action () {
 # with the sha256 and timestamp columns that diffing made redundant.
 state_load () {
 	state_data=""
+	baseline_load
 	if [ ! -f "$state_file" ]; then
 		return 0
 	fi
@@ -447,6 +488,60 @@ state_replace () {
 	state_data="$out"
 }
 
+# Baseline records: the sha256 of the content both sides agreed on at
+# the last install, pull, push or sync, one line per destination file as
+# '<sha256><tab><destination>'. They tell the direction of a change: a
+# destination that differs from its baseline holds a local change, repo
+# content that differs from it holds a zenrex change and when both
+# differ the component conflicts.
+
+# Read the baseline records.
+baseline_load () {
+	baseline_data=""
+	if [ ! -f "$baseline_file" ]; then
+		return 0
+	fi
+	local line
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		baseline_data+="$line"$'\n'
+	done < "$baseline_file"
+}
+
+# Print the baseline sha of a destination, empty when it has none.
+# Usage: baseline_get <dst>
+baseline_get () {
+	awk -F '\t' -v t="$1" '$2 == t { print $1; exit }' <<< "$baseline_data"
+}
+
+# Set the baseline sha of a destination.
+# Usage: baseline_set <dst> <sha>
+baseline_set () {
+	local dst="$1" sha="$2"
+	local line out="" found=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		if [ "${line#*$'\t'}" = "$dst" ]; then
+			out+="$sha"$'\t'"$dst"$'\n'
+			found=1
+		else
+			out+="$line"$'\n'
+		fi
+	done <<< "$baseline_data"
+	if [ "$found" -eq 0 ]; then
+		out+="$sha"$'\t'"$dst"$'\n'
+	fi
+	baseline_data="$out"
+}
+
+# Write the baseline records to the baseline file.
+baseline_save () {
+	mkdir -p "$state_dir"
+	local new="$baseline_file.new"
+	printf '%s' "$baseline_data" > "$new"
+	mv "$new" "$baseline_file"
+}
+
 # Print the input lines in reverse order.
 reverse_lines () {
 	awk '{ lines[NR] = $0 } END { for (i = NR; i >= 1; i--) print lines[i] }'
@@ -567,6 +662,38 @@ gen_split () {
 	fi
 }
 
+# Print the mirror directory of the fresh regeneration of a generator
+# run, running its regen command when it does not exist yet. The mirrors
+# of a run share one temp root that is removed at exit. Returns 1 when
+# the regeneration fails, e.g. when the config it depends on is
+# missing.
+# Usage: gen_mirror <script> <args>
+gen_mirror () {
+	local script="$1" argstr="$2"
+	local key="$script${argstr:+ $argstr}"
+	local line m
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		if [ "${line%%$'\t'*}" = "$key" ]; then
+			echo "${line#*$'\t'}"
+			return 0
+		fi
+	done <<< "$mirror_data"
+	m="$mirror_root/${script%.bash}${argstr:+.$argstr}"
+	# shellcheck disable=SC2086
+	if ! bash "$repo/scripts/config/$script" regen "$m" $argstr; then
+		return 1
+	fi
+	mirror_data+="$key"$'\t'"$m"$'\n'
+	echo "$m"
+}
+
+# Drop the cached regenerations so the next gen_mirror run regenerates
+# again, e.g. after a pull patched a generator script.
+mirrors_reset () {
+	mirror_data=""
+}
+
 # Copy one file to its destination and record it in the state. An
 # existing file with the same content is kept as is and only recorded,
 # a link of an older install is replaced by the copy and any other
@@ -601,7 +728,7 @@ copy_file () {
 			# Our own link from an older install layout, replace it with
 			# a copy.
 			rm "$dst"
-		elif [ ! -t 0 ]; then
+		elif ! is_interactive; then
 			msg_warn "Skip: $(tilde "$dst") already exists."
 			return 0
 		elif prompt_yes_no "$(tilde "$dst") already exists, replace it?"; then
@@ -640,7 +767,7 @@ prepare_tree_root () {
 		rm "$root"
 		return 0
 	fi
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		msg_warn "Skip: $(tilde "$root") is a link."
 		return 1
 	fi
@@ -797,7 +924,7 @@ install_self () {
 		return 0
 	fi
 	if [ -e "$self" ] || [ -L "$self" ]; then
-		if [ ! -t 0 ]; then
+		if ! is_interactive; then
 			msg_warn "Skip: $(tilde "$self") already exists."
 			rm -f "$tmp"
 			return 0
@@ -847,7 +974,7 @@ migrate_old_layout () {
 		if is_our_link "$link" || [ ! -e "$link" ]; then
 			msg_warn "Remove old link $(tilde "$link")."
 			rm "$link"
-		elif [ -t 0 ] && prompt_yes_no \
+		elif is_interactive && prompt_yes_no \
 			"$(tilde "$link") is an old install link, remove it?"; then
 			rm "$link"
 		else
@@ -900,19 +1027,18 @@ install_bins () {
 # Generate the configs with the scripts in scripts/config/. Preference
 # questions are asked in an interactive install, an unattended install
 # applies the defaults, e.g. the preferred shell defaults to the login
-# shell. A question is skipped when the config of its recorded
-# preference is in sync, its answer would not change anything; preset
-# the preference with an environment variable to change it anyway.
+# shell. The recorded preferences of a previous install are reused so a
+# question is only asked for a new preference; preset the preference
+# with an environment variable to change it anyway.
 install_generated () {
-	local login_sh pref_sh shells=() shell editor editor_target
+	local login_sh pref_sh rec_sh shells=() shell editor editor_target
 
 	# The vimrex editor suite, vim is the unattended default.
 	editor=""
 	if [ -z "$(printenv ZENMOI_EDITOR || true)" ]; then
-		if gen_in_sync "$HOME/.vimrc"; then
-			editor="$(gen_record_args "$HOME/.vimrc")"
-		elif gen_in_sync "$xdg_config/nvim"; then
-			editor="nvim"
+		editor="$(gen_record_args "$HOME/.vimrc" || true)"
+		if [ -z "$editor" ]; then
+			editor="$(gen_record_args "$xdg_config/nvim" || true)"
 		fi
 	fi
 	if [ -z "$editor" ]; then
@@ -928,19 +1054,33 @@ install_generated () {
 
 	# A user has one login shell and may prefer a different shell, e.g.
 	# login with bash and prefer zsh. The rc of the login shell is always
-	# installed and the preferred shell is added when it differs.
+	# installed and the recorded preferred shells of a previous install
+	# are reused, so a preference is only asked for when none is
+	# recorded.
 	login_sh="$(login_shell)"
-	if [ -n "$(printenv ZENMOI_SHELL || true)" ] || \
-		! gen_in_sync "$HOME/.${login_sh}rc"; then
+	shells=("$login_sh")
+	if [ -n "$(printenv ZENMOI_SHELL || true)" ]; then
 		pref_sh="$(pref_or_ask ZENMOI_SHELL "Preferred shell?" \
 			"$login_sh" bash zsh)"
+		if [ "$pref_sh" != "$login_sh" ]; then
+			shells+=("$pref_sh")
+		fi
 	else
-		pref_sh="$login_sh"
-	fi
-
-	shells=("$login_sh")
-	if [ "$pref_sh" != "$login_sh" ]; then
-		shells+=("$pref_sh")
+		while IFS= read -r rec_sh; do
+			[ -n "$rec_sh" ] || continue
+			case " ${shells[*]} " in
+			*" $rec_sh "*) ;;
+			*) shells+=("$rec_sh") ;;
+			esac
+		done < <(gen_script_args shrex.bash)
+		if [ "${#shells[@]}" -eq 1 ] && \
+			! state_has "$HOME/.${login_sh}rc"; then
+			pref_sh="$(pref_or_ask ZENMOI_SHELL "Preferred shell?" \
+				"$login_sh" bash zsh)"
+			if [ "$pref_sh" != "$login_sh" ]; then
+				shells+=("$pref_sh")
+			fi
+		fi
 	fi
 	for shell in "${shells[@]}"; do
 		gen_item shrex.bash "$HOME/.${shell}rc" "$shell"
@@ -957,6 +1097,8 @@ cmd_install () {
 	install_bins
 	install_generated
 	state_save
+	baselines_refresh
+	baseline_save
 	msg_ok "Install complete, state saved in $(tilde "$state_file")."
 }
 
@@ -1009,7 +1151,7 @@ src_component () {
 # Report an action on an installed path as its top level component,
 # every component is reported only once per action. The components
 # variable holds the reported ones of the current command.
-# Usage: component_action <copied|recorded|restored|removed> <src comp> <dst>
+# Usage: component_action <copied|pushed|recorded|restored|removed> <src comp> <dst>
 component_action () {
 	local action="$1" srccomp="$2" dst="$3"
 	local comp key
@@ -1022,6 +1164,9 @@ component_action () {
 	case "$action" in
 	copied)
 		msg_ok "Copied $srccomp to $(tilde "$comp")."
+		;;
+	pushed)
+		msg_ok "Pushed $srccomp to $(tilde "$comp")."
 		;;
 	recorded)
 		msg_info "Exists, recorded in the state: $(tilde "$comp")."
@@ -1117,6 +1262,8 @@ cmd_uninstall () {
 
 	state_data="$kept"
 	state_save
+	baselines_refresh
+	baseline_save
 
 	msg_ok "Uninstall complete, state saved in $(tilde "$state_file")."
 }
@@ -1124,6 +1271,7 @@ cmd_uninstall () {
 cmd_clear () {
 	if [ -f "$state_file" ]; then
 		printf '' > "$state_file"
+		rm -f "$baseline_file"
 		msg_ok "Cleared the state store $(tilde "$state_file")."
 	else
 		msg_info "Nothing to clear, the state store is empty."
@@ -1131,83 +1279,176 @@ cmd_clear () {
 	msg_info "Run 'zenmoi install' to record a fresh install."
 }
 
-# Check if the config <target> a generator installed matches a fresh
-# regeneration by running its diff command and checking whether <target>
-# is among the destinations it reports as changed. Some generators (e.g.
+# Check if the destinations of a generator run that fall under <target>
+# match their fresh regeneration in the mirror. Some generators (e.g.
 # vimrex) manage a whole suite of files but are recorded with a single
-# target, so the diff exit code alone does not tell whether <target>
-# itself diverged: it is non-zero when any file of the suite differs.
-# <target> may be a file or a directory; a destination inside a target
-# directory counts as a change of that target.
+# target. <target> may be a file or a directory; a destination inside a
+# target directory counts as a change of that target.
 # Usage: gen_diff_target_in_sync <script> <args> <target>
 gen_diff_target_in_sync () {
-	local script="$1" argstr="$2" target="$3" dst
-	# shellcheck disable=SC2086
-	while IFS= read -r dst; do
-		[ -n "$dst" ] || continue
-		if [ "$dst" = "$target" ]; then
+	local script="$1" argstr="$2" target="$3"
+	local mirror d
+	if ! mirror="$(gen_mirror "$script" "$argstr")"; then
+		# The regeneration failed, e.g. the config it depends on is
+		# missing, so the target cannot be in sync.
+		return 1
+	fi
+	gen_files_of "$script" "$argstr"
+	for d in "${gen_dsts[@]}"; do
+		if [ "$d" != "$target" ] && [ "${d#"$target"/}" = "$d" ]; then
+			continue
+		fi
+		if [ ! -f "$mirror$d" ] || ! cmp -s "$mirror$d" "$d" 2> /dev/null; then
 			return 1
 		fi
-		case "$dst" in
-		"$target"/*) return 1 ;;
-		esac
-	done < <(bash "$repo/scripts/config/$script" diff $argstr 2>/dev/null | extract_diff_dests)
+	done
 	return 0
 }
 
-# Print the sync state of a copied file by comparing it with its zenrex
-# source.
-# Usage: copy_status <source> <dst>
-copy_status () {
-	local source="$1" dst="$2"
+# Compute the direction of one destination against its repo-side
+# content and its baseline, one of: in sync, local change, zenrex
+# change, conflict or missing. Without a baseline, e.g. of an install
+# before the baseline store existed, the repo side is the baseline so a
+# change shows as a local change like in the one way sync of before.
+# Usage: dst_direction <dst> <repo-side file>
+dst_direction () {
+	local dst="$1" repofile="$2"
+	local base dsha rsha
 
 	if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
 		echo "missing"
-	elif cmp -s "$repo/$source" "$dst" 2> /dev/null; then
-		echo "in sync"
-	else
-		echo "diverged"
-	fi
-}
-
-# Print the sync state of a generated config by comparing it with a
-# fresh regeneration.
-# Usage: gen_status <target> <source>
-gen_status () {
-	local target="$1" source="$2"
-
-	if [ ! -e "$target" ] && [ ! -L "$target" ]; then
-		echo "missing"
 		return 0
 	fi
-	gen_split "$source"
-	if gen_diff_target_in_sync "$gen_script" "$gen_args" "$target"; then
+	if [ -z "$repofile" ] || [ ! -f "$repofile" ]; then
+		# The repo side is gone, e.g. the source was removed from the
+		# zenrex repo or the regeneration failed, so only the system
+		# side is left to report.
+		echo "local change"
+		return 0
+	fi
+	if cmp -s "$repofile" "$dst"; then
 		echo "in sync"
+		return 0
+	fi
+	base="$(baseline_get "$dst")"
+	if [ -z "$base" ]; then
+		echo "local change"
+		return 0
+	fi
+	dsha="$(sha_of "$dst")" || dsha=""
+	rsha="$(sha_of "$repofile")" || rsha=""
+	if [ "$rsha" = "$base" ]; then
+		echo "local change"
+	elif [ "$dsha" = "$base" ]; then
+		echo "zenrex change"
 	else
-		echo "diverged"
+		echo "conflict"
 	fi
 }
 
-# Check if the gen record of a target is in sync, i.e. its config is
-# installed and matches a fresh regeneration.
-# Usage: gen_in_sync <target>
-gen_in_sync () {
-	local target="$1" line
+# Compute the directions of the destinations of one record into the
+# R_DSTS, R_DIRS and R_REPO arrays: the destinations, their directions
+# and the files holding their repo-side content, empty when the fresh
+# regeneration failed. The gen_dsts and gen_srcs arrays of its generator
+# run are left filled for the caller.
+# Usage: record_dirs <type> <source> <dst>
+record_dirs () {
+	local type="$1" source="$2" target="$3"
+	local mirror="" m="" d rf
+
+	R_DSTS=()
+	R_DIRS=()
+	R_REPO=()
+	if [ "$type" = "gen" ]; then
+		gen_split "$source"
+		if mirror="$(gen_mirror "$gen_script" "$gen_args")"; then
+			m="$mirror"
+		fi
+		gen_files_of "$gen_script" "$gen_args"
+		for d in "${gen_dsts[@]}"; do
+			rf=""
+			if [ -n "$m" ]; then
+				rf="$m$d"
+			fi
+			R_DSTS+=("$d")
+			R_REPO+=("$rf")
+			R_DIRS+=("$(dst_direction "$d" "$rf")")
+		done
+	else
+		R_DSTS+=("$target")
+		R_REPO+=("$repo/$source")
+		R_DIRS+=("$(dst_direction "$target" "$repo/$source")")
+	fi
+}
+
+# Classify a record from the directions of its destinations (R_DIRS):
+# in sync, local change, zenrex change, conflict or missing. A record
+# with local changes next to zenrex changes conflicts as a whole: its
+# generator applies its whole suite at once and could not tell the
+# sides apart.
+# Usage: record_class
+record_class () {
+	local has_local=0 has_zenrex=0 has_missing=0 d
+	for d in "${R_DIRS[@]}"; do
+		case "$d" in
+		"local change")
+			has_local=1
+			;;
+		"zenrex change")
+			has_zenrex=1
+			;;
+		missing)
+			has_missing=1
+			;;
+		conflict)
+			echo "conflict"
+			return 0
+			;;
+		esac
+	done
+	if [ "$has_local" -eq 1 ] && [ "$has_zenrex" -eq 1 ]; then
+		echo "conflict"
+	elif [ "$has_local" -eq 1 ]; then
+		echo "local change"
+	elif [ "$has_zenrex" -eq 1 ]; then
+		echo "zenrex change"
+	elif [ "$has_missing" -eq 1 ]; then
+		echo "missing"
+	else
+		echo "in sync"
+	fi
+}
+
+# Refresh the baseline records of the destinations that are in sync
+# with their repo side, so the direction of their next change is
+# detected. Destinations that are not in sync keep their baseline, the
+# direction of their change stays detectable, and the baselines of the
+# destinations that no record covers anymore are dropped.
+baselines_refresh () {
+	mirrors_reset
+	local line type source dst i covered=""
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
 		csv_read "$line"
-		if [ "${fields[0]}" = "gen" ] && [ "${fields[2]}" = "$target" ]; then
-			if [ ! -e "$target" ] && [ ! -L "$target" ]; then
-				return 1
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		record_dirs "$type" "$source" "$dst"
+		for i in "${!R_DSTS[@]}"; do
+			covered+="${R_DSTS[i]}"$'\n'
+			if [ "${R_DIRS[i]}" = "in sync" ]; then
+				baseline_set "${R_DSTS[i]}" "$(sha_of "${R_DSTS[i]}")"
 			fi
-			gen_split "${fields[1]}"
-			if gen_diff_target_in_sync "$gen_script" "$gen_args" "$target"; then
-				return 0
-			fi
-			return 1
-		fi
+		done
 	done <<< "$state_data"
-	return 1
+	local out=""
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		if printf '%s' "$covered" | grep -Fqx -- "${line#*$'\t'}"; then
+			out+="$line"$'\n'
+		fi
+	done <<< "$baseline_data"
+	baseline_data="$out"
 }
 
 # Print the args of the gen record of a target, e.g. the editor of a
@@ -1220,6 +1461,24 @@ gen_record_args () {
 	fi
 	gen_split "$source"
 	echo "$gen_args"
+}
+
+# Print the args of the recorded runs of a generator script, one per
+# line, empty when it has no records. Used to reuse the recorded
+# preferences of a previous install, e.g. of a reinstall.
+# Usage: gen_script_args <script>
+gen_script_args () {
+	local script="$1" line
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		if [ "${fields[0]}" = "gen" ]; then
+			gen_split "${fields[1]}"
+			if [ "$gen_script" = "$script" ] && [ -n "$gen_args" ]; then
+				echo "$gen_args"
+			fi
+		fi
+	done <<< "$state_data"
 }
 
 # Extract destination file paths from diff output.
@@ -1263,7 +1522,7 @@ cmd_status () {
 		return 0
 	fi
 
-	printf '%s%s%s\n' "$C_BOLD" "$(printf '%-5s %-32s %-34s %-16s %s' \
+	printf '%s%s%s\n' "$C_BOLD" "$(printf '%-5s %-32s %-34s %-14s %s' \
 		TYPE SOURCE DESTINATION STATUS 'DEST MODIFIED')" "$C_OFF"
 	local line type source dst st mod
 	while IFS= read -r line; do
@@ -1272,14 +1531,14 @@ cmd_status () {
 		type="${fields[0]}"
 		source="${fields[1]}"
 		dst="${fields[2]}"
-		if [ "$type" = "gen" ]; then
-			st="$(gen_status "$dst" "$source")"
-		else
-			st="$(copy_status "$source" "$dst")"
-		fi
+		record_dirs "$type" "$source" "$dst"
+		st="$(record_class)"
 		case "$st" in
 		"in sync")
 			st="${C_OK}${st}${C_OFF}"
+			;;
+		conflict)
+			st="${C_ERR}${st}${C_OFF}"
 			;;
 		*)
 			st="${C_WARN}${st}${C_OFF}"
@@ -1290,65 +1549,50 @@ cmd_status () {
 		else
 			mod="-"
 		fi
-		printf '%-5s %-32.32s %-34.34s %-16s %s\n' \
+		printf '%-5s %-32.32s %-34.34s %-14s %s\n' \
 			"$type" "$source" "$(tilde "$dst")" "$st" "$mod"
 	done <<< "$state_data"
 }
 
-# Show the diff of one copied file against its zenrex source.
-# Usage: diff_copy <source> <dst>
-diff_copy () {
-	local source="$1" dst="$2"
-	local src="$repo/$source"
+# Show the diff of one destination against its repo-side content. The
+# direction tells which side is the old one: a local change or a
+# conflict shows what a pull applies to zenrex, a zenrex change shows
+# what a push writes to the destination.
+# Usage: diff_dst <dst> <repo-side file> <source> <direction> <type>
+diff_dst () {
+	local dst="$1" repofile="$2" source="$3" dir="$4" type="$5"
 
-	if [ ! -f "$src" ]; then
-		msg_warn "Skip: $source is not in zenrex anymore."
-		return 0
+	if [ "$dir" != "zenrex change" ]; then
+		if [ -z "$repofile" ]; then
+			msg_warn "Skip: $(tilde "$dst") could not be regenerated."
+			return 0
+		fi
+		if [ ! -f "$repofile" ]; then
+			msg_warn "Skip: $source is not in zenrex anymore."
+			return 0
+		fi
 	fi
-	if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
-		msg_warn "Missing: $(tilde "$dst")."
-		return 1
+	if [ "$type" = "gen" ]; then
+		if [ "$dir" = "zenrex change" ]; then
+			echo "diff $(tilde "$dst") generated"
+			diff -u -L "$(tilde "$dst")" -L "generated/$(tilde "$dst")" \
+				"$dst" "$repofile" || true
+		else
+			echo "diff generated $(tilde "$dst")"
+			diff -u -L "generated/$(tilde "$dst")" -L "$(tilde "$dst")" \
+				"$repofile" "$dst" || true
+		fi
+	else
+		if [ "$dir" = "zenrex change" ]; then
+			echo "diff $(tilde "$dst") $source"
+			diff -u -L "$(tilde "$dst")" -L "zenrex/$source" \
+				"$dst" "$repofile" || true
+		else
+			echo "diff $source $(tilde "$dst")"
+			diff -u -L "zenrex/$source" -L "$(tilde "$dst")" \
+				"$repofile" "$dst" || true
+		fi
 	fi
-	if cmp -s "$src" "$dst"; then
-		return 0
-	fi
-	msg_info "diff $source $(tilde "$dst")"
-	diff -u -L "zenrex/$source" -L "$(tilde "$dst")" "$src" "$dst" || true
-	return 1
-}
-
-# Run diff for every installed record and collect the ones that differ.
-# Prints the diffs to stdout. Populates CHANGED_RECORDS with tab
-# separated "type\tsource\tdst" lines for each changed record.
-# Returns 0 when all records are in sync, 1 when any record differs.
-# Usage: diff_records
-diff_records () {
-    CHANGED_RECORDS=""
-    local line type source dst ret2=0 gen_ret out tab=$'\t'
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        csv_read "$line"
-        type="${fields[0]}"
-        source="${fields[1]}"
-        dst="${fields[2]}"
-        if [ "$type" = "gen" ]; then
-            gen_split "$source"
-            gen_ret=0
-            # shellcheck disable=SC2086
-            out="$(bash "$repo/scripts/config/$gen_script" diff $gen_args 2>&1)" || gen_ret=$?
-            if [ "$gen_ret" -ne 0 ]; then
-                CHANGED_RECORDS+="gen${tab}$source${tab}$dst"$'\n'
-                printf '%s\n' "$out"
-                ret2=1
-            fi
-        else
-            if ! diff_copy "$source" "$dst"; then
-                CHANGED_RECORDS+="copy${tab}$source${tab}$dst"$'\n'
-                ret2=1
-            fi
-        fi
-    done <<< "$state_data"
-    return "$ret2"
 }
 
 cmd_diff () {
@@ -1358,41 +1602,94 @@ cmd_diff () {
 		return 0
 	fi
 
-	diff_records
-	local found=$?
+	local found=0 line type source dst class comp i dir
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		record_dirs "$type" "$source" "$dst"
+		class="$(record_class)"
+		if [ "$class" = "in sync" ]; then
+			continue
+		fi
+		found=1
+		comp="$(tilde "$(component_root "$dst")")"
+		case "$class" in
+		"local change")
+			msg_info "Local change in $comp, pull with 'zenmoi pull':"
+			;;
+		"zenrex change")
+			msg_info "Zenrex change in $comp, push with 'zenmoi push':"
+			;;
+		missing)
+			msg_info "Missing $comp, push with 'zenmoi push' restores it:"
+			;;
+		conflict)
+			msg_warn "Conflict in $comp, both sides changed," \
+				"see 'zenmoi sync':"
+			;;
+		esac
+		for i in "${!R_DSTS[@]}"; do
+			dir="${R_DIRS[i]}"
+			case "$dir" in
+			"in sync")
+				continue
+				;;
+			missing)
+				msg_warn "Missing: $(tilde "${R_DSTS[i]}")."
+				;;
+			*)
+				diff_dst "${R_DSTS[i]}" "${R_REPO[i]}" "$source" \
+					"$dir" "$type"
+				;;
+			esac
+		done
+	done <<< "$state_data"
 	if [ "$found" -eq 0 ]; then
 		msg_ok "All installed files are in sync with zenrex."
 	fi
 	return "$found"
 }
 
-# Apply one changed record back into the zenrex repo: run the apply
-# command of the generator of a gen record, copy the file of a copy
-# record, asking per copy unless applying all.
-# Usage: apply_record <type> <source> <dst> <apply all>
-# Sets APPLY_COPIED and APPLY_GENERATORS to the number of applied
-# files and generators of the call, 0 or 1.
-apply_record () {
-	local type="$1" source="$2" dst="$3" all="$4"
-	local src="$repo/$source" ret2=0 aflag=""
+# Print the repo component of a destination of a record for reports.
+# Usage: record_srccomp <type> <source> <index>
+record_srccomp () {
+	local type="$1" source="$2" i="$3"
+	if [ "$type" != "gen" ]; then
+		src_component "$source"
+	elif [ -n "${gen_srcs[i]}" ]; then
+		src_component "${gen_srcs[i]}"
+	else
+		echo "$gen_script"
+	fi
+}
 
-	APPLY_COPIED=0
-	APPLY_GENERATORS=0
+# Pull one record with local changes back into the zenrex repo: run the
+# apply command of the generator of a gen record, copy the file of a
+# copy record.
+# Usage: pull_record <type> <source> <dst>
+# Sets PULL_COPIED and PULL_GENERATORS to the number of pulled files
+# and generators of the call, 0 or 1.
+pull_record () {
+	local type="$1" source="$2" dst="$3"
+	local src="$repo/$source" ret2=0
+
+	PULL_COPIED=0
+	PULL_GENERATORS=0
 	if [ "$type" = "gen" ]; then
 		if [ ! -e "$dst" ]; then
 			msg_warn "Skip: $(tilde "$dst") is missing."
 			return 0
 		fi
 		gen_split "$source"
-		if [ "$all" -eq 1 ]; then
-			aflag="--all"
-		fi
 		# shellcheck disable=SC2086
 		bash "$repo/scripts/config/$gen_script" \
-			apply $gen_args $aflag || ret2=$?
+			apply $gen_args --all || ret2=$?
 		case "$ret2" in
 		0)
-			APPLY_GENERATORS=1
+			PULL_GENERATORS=1
 			;;
 		2)
 			# Skipped by the generator.
@@ -1407,25 +1704,14 @@ apply_record () {
 			msg_warn "Skip: $source is not in zenrex anymore."
 			return 0
 		fi
-		if [ ! -e "$dst" ]; then
+		if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
 			msg_warn "Skip: $(tilde "$dst") is missing."
 			return 0
-		fi
-		if [ "$all" -eq 0 ]; then
-			if [ ! -t 0 ]; then
-				msg_warn "Skip: $(tilde "$dst")," \
-					"run 'zenmoi apply --all' to apply without asking."
-				return 0
-			fi
-			if ! prompt_yes_no "Apply $(tilde "$dst") to $source?"; then
-				msg_warn "Skip: keeping $source."
-				return 0
-			fi
 		fi
 		cp "$dst" "$src"
 		msg_ok "Applied $(tilde "$dst") to $source."
 		log_action "apply $(tilde "$dst") to $source"
-		APPLY_COPIED=1
+		PULL_COPIED=1
 	fi
 }
 
@@ -1440,42 +1726,11 @@ apply_report () {
 	fi
 }
 
-# Apply the changed records of a diff_records run back into the
-# zenrex repo.
-# Usage: apply_changed_records <records> <apply all>
-apply_changed_records () {
-	local records="$1" all="$2"
-	local line rest type source dst
-	local applied=0 gen_applied=0
-	local gen_applied_scripts=""
-
-	while IFS= read -r line; do
-		[ -n "$line" ] || continue
-		type="${line%%$'\t'*}"
-		rest="${line#*$'\t'}"
-		source="${rest%%$'\t'*}"
-		dst="${rest#*$'\t'}"
-
-		if [ "$type" = "gen" ]; then
-			# Deduplicate: apply each gen script only once.
-			case "$gen_applied_scripts" in
-			*"$source"$'\n'*) continue ;;
-			esac
-			gen_applied_scripts+="$source"$'\n'
-		fi
-		apply_record "$type" "$source" "$dst" "$all"
-		applied=$((applied + APPLY_COPIED))
-		gen_applied=$((gen_applied + APPLY_GENERATORS))
-	done <<< "$records"
-
-	apply_report "$applied" "$gen_applied"
-}
-
 # Apply the records that match the changed destinations of a saved
 # diff file back into the zenrex repo.
-# Usage: apply_diff_dests <destinations> <apply all>
-apply_diff_dests () {
-	local dsts="$1" all="$2"
+# Usage: pull_diff_dests <destinations>
+pull_diff_dests () {
+	local dsts="$1"
 	local dst_path line type source dst
 	local applied=0 gen_applied=0
 	local gen_applied_scripts=""
@@ -1523,24 +1778,116 @@ apply_diff_dests () {
 			esac
 			gen_applied_scripts+="$source"$'\n'
 		fi
-		apply_record "$type" "$source" "$dst" "$all"
-		applied=$((applied + APPLY_COPIED))
-		gen_applied=$((gen_applied + APPLY_GENERATORS))
+		pull_record "$type" "$source" "$dst"
+		applied=$((applied + PULL_COPIED))
+		gen_applied=$((gen_applied + PULL_GENERATORS))
 	done <<< "$dsts"
 
 	apply_report "$applied" "$gen_applied"
 }
 
-cmd_apply () {
-	local all=0
-	local diff_file=""
-
-	if [ "${1:-}" = "--all" ]; then
-		all=1
-		shift
+# Print how to resolve a conflict of a component.
+# Usage: conflict_hints <type> <source>
+conflict_hints () {
+	local type="$1" source="$2"
+	if [ "$type" = "copy" ]; then
+		echo "  Keep the local side: revert the zenrex change, e.g." \
+			"git checkout -- $source"
+	else
+		echo "  Keep the local side: revert the zenrex changes of" \
+			"its generator script and configs"
 	fi
-	if [ $# -gt 0 ]; then
-		diff_file="$1"
+	echo "  Keep the zenrex side: run 'zenmoi reinstall'"
+	echo "  Or resolve the changes manually and run 'zenmoi sync' again."
+}
+
+# Report a conflicting component and how to resolve it.
+# Usage: conflict_report <type> <source> <dst>
+conflict_report () {
+	msg_warn "Conflict in $(tilde "$(component_root "$3")"): both the" \
+		"installed config and zenrex changed."
+	conflict_hints "$1" "$2"
+}
+
+# Push the zenrex changes into the destinations of a record (R_*): every
+# destination that is missing or unchanged since the baseline gets its
+# repo-side content, destinations with local changes are never touched.
+# Sets PUSH_COUNT to the number of pushed files.
+# Usage: push_dirs <type> <source>
+push_dirs () {
+	local type="$1" source="$2"
+	local i dst dir repofile srccomp
+
+	PUSH_COUNT=0
+	for i in "${!R_DSTS[@]}"; do
+		dir="${R_DIRS[i]}"
+		case "$dir" in
+		"zenrex change" | missing)
+			;;
+		*)
+			continue
+			;;
+		esac
+		dst="${R_DSTS[i]}"
+		repofile="${R_REPO[i]}"
+		if [ -z "$repofile" ]; then
+			msg_warn "Skip: $(tilde "$dst") could not be regenerated," \
+				"run 'zenmoi install' to restore it."
+			continue
+		fi
+		if [ ! -f "$repofile" ]; then
+			msg_warn "Skip: $source is not in zenrex anymore."
+			continue
+		fi
+		mkdir -p "$(dirname "$dst")"
+		cp "$repofile" "$dst"
+		srccomp="$(record_srccomp "$type" "$source" "$i")"
+		if [ "$dir" = "missing" ]; then
+			component_action restored "$srccomp" "$dst"
+		else
+			component_action pushed "$srccomp" "$dst"
+		fi
+		log_action "push $(tilde "$dst")"
+		PUSH_COUNT=$((PUSH_COUNT + 1))
+	done
+}
+
+# Overwrite every destination of a record (R_*) with its repo-side
+# content, keeping the zenrex side of a conflict.
+# Usage: push_all_dirs <type> <source>
+push_all_dirs () {
+	local type="$1" source="$2"
+	local i dst repofile
+
+	for i in "${!R_DSTS[@]}"; do
+		if [ "${R_DIRS[i]}" = "in sync" ]; then
+			continue
+		fi
+		dst="${R_DSTS[i]}"
+		repofile="${R_REPO[i]}"
+		if [ -z "$repofile" ] || [ ! -f "$repofile" ]; then
+			msg_warn "Skip: $(tilde "$dst") has no zenrex side."
+			continue
+		fi
+		mkdir -p "$(dirname "$dst")"
+		cp "$repofile" "$dst"
+		component_action pushed \
+			"$(record_srccomp "$type" "$source" "$i")" "$dst"
+		log_action "push $(tilde "$dst")"
+	done
+}
+
+# Pull applies the changes of the installed configs to the zenrex repo
+# without asking, 'zenmoi diff' is the review step. Components that
+# changed on both sides conflict and are only reported. A saved diff
+# file pulls only its changed destinations.
+# Usage: cmd_pull [<diff file>]
+cmd_pull () {
+	local diff_file="${1:-}"
+
+	if [ -n "$diff_file" ] && [ ! -f "$diff_file" ]; then
+		msg_err "Diff file not found: $(tilde "$diff_file")"
+		return 1
 	fi
 
 	state_load
@@ -1550,85 +1897,368 @@ cmd_apply () {
 	fi
 
 	if [ -n "$diff_file" ]; then
-		if [ ! -f "$diff_file" ]; then
-			msg_err "Diff file not found: $(tilde "$diff_file")"
-			return 1
-		fi
-		apply_diff_dests \
-			"$(extract_diff_dests < "$diff_file" | sort -u)" "$all"
-	else
-		# Collect the changed records with a quiet diff, printing them
-		# is the job of 'zenmoi diff'.
-		diff_records > /dev/null || true
-		apply_changed_records "$CHANGED_RECORDS" "$all"
-	fi
-
-	state_save
-}
-
-# Sync checks which installed configs changed, without printing their
-# diffs, that is the job of 'zenmoi diff', lists them as a short
-# summary and applies them back into the zenrex repo. A saved diff
-# file is applied as by 'zenmoi apply'.
-# Usage: cmd_sync [--all] [<diff file>]
-cmd_sync () {
-	local all=0
-	if [ "${1:-}" = "--all" ]; then
-		all=1
-		shift
-	fi
-	if [ $# -gt 0 ]; then
-		if [ "$all" -eq 1 ]; then
-			cmd_apply --all "$1"
-		else
-			cmd_apply "$1"
-		fi
+		pull_diff_dests \
+			"$(extract_diff_dests < "$diff_file" | sort -u)"
+		baselines_refresh
+		baseline_save
+		state_save
 		return 0
 	fi
 
+	local conflicts=0 line type source dst class
+	local applied=0 gen_applied=0
+	local gen_applied_scripts=""
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		record_dirs "$type" "$source" "$dst"
+		class="$(record_class)"
+		case "$class" in
+		"local change")
+			if [ "$type" = "gen" ]; then
+				# Deduplicate: pull each gen script only once.
+				case "$gen_applied_scripts" in
+				*"$source"$'\n'*) continue ;;
+				esac
+				gen_applied_scripts+="$source"$'\n'
+			fi
+			pull_record "$type" "$source" "$dst"
+			applied=$((applied + PULL_COPIED))
+			gen_applied=$((gen_applied + PULL_GENERATORS))
+			;;
+		conflict)
+			conflict_report "$type" "$source" "$dst"
+			conflicts=1
+			;;
+		esac
+	done <<< "$state_data"
+
+	apply_report "$applied" "$gen_applied"
+	baselines_refresh
+	baseline_save
+	state_save
+	if [ "$conflicts" -eq 1 ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Push updates the installed configs with the zenrex changes without
+# asking: every destination that is missing or unchanged since the
+# baseline gets the repo-side content, destinations with local changes
+# are never touched. Components that changed on both sides conflict and
+# are only reported.
+cmd_push () {
 	state_load
 	if [ -z "$state_data" ]; then
 		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
 		return 0
 	fi
 
-	# Check the diff quietly and list the changed configs as a short
-	# summary, printing the diffs is the job of 'zenmoi diff'.
-	diff_records > /dev/null || true
-	if [ -z "$CHANGED_RECORDS" ]; then
-		msg_ok "All installed files are in sync with zenrex."
-		return 0
-	fi
-	local line rest source dst
+	local conflicts=0 has_local=0 pushed=0 line type source dst class
+	components=""
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
-		rest="${line#*$'\t'}"
-		source="${rest%%$'\t'*}"
-		dst="${rest#*$'\t'}"
-		msg_info "Changed: $(tilde "$dst") ($source)"
-	done <<< "$CHANGED_RECORDS"
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		record_dirs "$type" "$source" "$dst"
+		class="$(record_class)"
+		case "$class" in
+		"local change")
+			has_local=1
+			;;
+		conflict)
+			conflict_report "$type" "$source" "$dst"
+			conflicts=1
+			;;
+		esac
+		push_dirs "$type" "$source"
+		pushed=$((pushed + PUSH_COUNT))
+	done <<< "$state_data"
 
-	apply_changed_records "$CHANGED_RECORDS" "$all"
+	if [ "$pushed" -eq 0 ] && [ "$conflicts" -eq 0 ]; then
+		if [ "$has_local" -eq 1 ]; then
+			msg_info "Nothing to push, the changes are on the system" \
+				"side, run 'zenmoi pull'."
+		else
+			msg_ok "All installed files are in sync with zenrex."
+		fi
+	fi
+	baselines_refresh
+	baseline_save
+	if [ "$conflicts" -eq 1 ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Handle one conflicting component of a sync run: ask the user which
+# side to keep, an unattended run only reports the conflict. Returns 1
+# when the conflict is left for the user to resolve.
+# Usage: sync_conflict <type> <source> <dst>
+sync_conflict () {
+	local type="$1" source="$2" dst="$3" reply
+
+	msg_warn "Conflict in $(tilde "$(component_root "$dst")"): both the" \
+		"installed config and zenrex changed."
+	if ! is_interactive; then
+		conflict_hints "$type" "$source"
+		return 1
+	fi
+	while true; do
+		if ! read -r -p \
+			"Keep the (l)ocal changes, keep the (z)enrex changes or (s)kip to resolve manually? [s] " \
+			reply; then
+			return 1
+		fi
+		case "$reply" in
+		l | L)
+			pull_record "$type" "$source" "$dst"
+			return 0
+			;;
+		z | Z)
+			push_all_dirs "$type" "$source"
+			return 0
+			;;
+		s | S | "")
+			conflict_hints "$type" "$source"
+			return 1
+			;;
+		esac
+	done
+}
+
+# Sync reconciles both sides per component without asking: local
+# changes are pulled into zenrex, zenrex changes and missing files are
+# pushed into the installed configs. A component that changed on both
+# sides conflicts and is left for the user to resolve, interactively by
+# keeping one side or by manual edits.
+cmd_sync () {
+	state_load
+	if [ -z "$state_data" ]; then
+		msg_info "Nothing installed, run 'zenmoi install' to install zenrex."
+		return 0
+	fi
+
+	local line type source dst class
+	local applied=0 gen_applied=0
+	local gen_applied_scripts=""
+
+	# Pull phase: apply the local changes to zenrex first so the push
+	# phase below sees their result.
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		record_dirs "$type" "$source" "$dst"
+		if [ "$(record_class)" != "local change" ]; then
+			continue
+		fi
+		if [ "$type" = "gen" ]; then
+			# Deduplicate: pull each gen script only once.
+			case "$gen_applied_scripts" in
+			*"$source"$'\n'*) continue ;;
+			esac
+			gen_applied_scripts+="$source"$'\n'
+		fi
+		pull_record "$type" "$source" "$dst"
+		applied=$((applied + PULL_COPIED))
+		gen_applied=$((gen_applied + PULL_GENERATORS))
+	done <<< "$state_data"
+
+	# A pull can patch a generator script so its other destinations
+	# became zenrex changes, refresh the regenerations for the pushes.
+	mirrors_reset
+
+	# Push phase: update the destinations that did not change with the
+	# zenrex changes, they are safe to overwrite.
+	components=""
+	local pushed=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		record_dirs "${fields[0]}" "${fields[1]}" "${fields[2]}"
+		push_dirs "${fields[0]}" "${fields[1]}"
+		pushed=$((pushed + PUSH_COUNT))
+	done <<< "$state_data"
+
+	# Conflict phase: the components that changed on both sides.
+	local conflicts=0 unresolved=0
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		type="${fields[0]}"
+		source="${fields[1]}"
+		dst="${fields[2]}"
+		record_dirs "$type" "$source" "$dst"
+		if [ "$(record_class)" != "conflict" ]; then
+			continue
+		fi
+		conflicts=1
+		if ! sync_conflict "$type" "$source" "$dst"; then
+			unresolved=1
+		fi
+	done <<< "$state_data"
+
+	if [ "$applied" -gt 0 ] || [ "$gen_applied" -gt 0 ]; then
+		apply_report "$applied" "$gen_applied"
+	fi
+	if [ "$pushed" -gt 0 ]; then
+		msg_info "Pushed $pushed file(s) from zenrex."
+	fi
+	if [ "$applied" -eq 0 ] && [ "$gen_applied" -eq 0 ] && \
+		[ "$pushed" -eq 0 ] && [ "$conflicts" -eq 0 ]; then
+		msg_ok "All installed files are in sync with zenrex."
+	fi
+
+	baselines_refresh
+	baseline_save
 	state_save
+	if [ "$unresolved" -eq 1 ]; then
+		return 1
+	fi
+	return 0
+}
+
+# Remove the installed components and install them again from zenrex,
+# discarding the local changes of the installed configs: modified files
+# are backed up first, the rest are removed. Only the files tracked in
+# the state store are touched, the state records and their recorded
+# preferences are kept so the install reuses them.
+cmd_reinstall () {
+	state_load
+	if [ -z "$state_data" ]; then
+		msg_info "Nothing installed, installing zenrex."
+		cmd_install
+		return 0
+	fi
+
+	# Report the local changes that a reinstall discards and ask for a
+	# confirmation in an interactive run.
+	local line type source dst class locals=""
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		record_dirs "${fields[0]}" "${fields[1]}" "${fields[2]}"
+		class="$(record_class)"
+		case "$class" in
+		"local change" | conflict)
+			locals+="$(tilde "$(component_root "${fields[2]}")")"$'\n'
+			;;
+		esac
+	done <<< "$state_data"
+	if [ -n "$locals" ] && is_interactive; then
+		msg_warn "The local changes of these components are discarded:"
+		printf '%s' "$locals" | sed 's/^/  /'
+		if ! prompt_yes_no "Reinstall them from zenrex?"; then
+			msg_info "Skipped, nothing changed."
+			return 0
+		fi
+	fi
+
+	# Preserve the git identity of a tracked gitconfig across its
+	# removal, its config is machine specific.
+	local git_name="" git_email=""
+	if state_has "${GIT_CONFIG_GLOBAL:-$HOME/.gitconfig}"; then
+		git_name="$(git config --global user.name || true)"
+		git_email="$(git config --global user.email || true)"
+	fi
+
+	# Remove every tracked file, backing up the modified ones. The
+	# removals are reported as the top level components.
+	components=""
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		csv_read "$line"
+		reinstall_record "${fields[0]}" "${fields[1]}" "${fields[2]}"
+	done <<< "$(printf '%s' "$state_data" | reverse_lines)"
+
+	ZENMOI_GIT_NAME="$git_name" ZENMOI_GIT_EMAIL="$git_email" \
+		cmd_install
+}
+
+# Remove the files of one record for a reinstall: the ones that hold
+# local changes are backed up, the ones whose content zenrex also has
+# are removed. Only files recorded in the state are touched.
+# Usage: reinstall_record <type> <source> <dst>
+reinstall_record () {
+	local type="$1" source="$2" target="$3"
+	local i dst
+
+	record_dirs "$type" "$source" "$target"
+	for i in "${!R_DSTS[@]}"; do
+		dst="${R_DSTS[i]}"
+		if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+			continue
+		fi
+		case "${R_DIRS[i]}" in
+		"in sync" | "zenrex change")
+			# The content is also in zenrex, remove it without a
+			# backup.
+			rm "$dst"
+			;;
+		*)
+			# The destination holds local changes, back it up.
+			backup_file "$dst"
+			;;
+		esac
+		remove_empty_dirs "$(dirname "$dst")"
+		component_removed "$dst"
+		log_action "reinstall remove $(tilde "$dst")"
+	done
 }
 
 usage () {
-	echo "Usage: zenmoi <command> [option]"
+	echo "Usage: zenmoi [--unattended] <command> [option]"
+	echo ""
+	echo "Options:"
+	echo "  --unattended      run without asking, applying the defaults"
+	echo "                    like a run with stdin from /dev/null"
 	echo ""
 	echo "Commands:"
 	echo "  install           install the zenrex components into the home"
 	echo "  self              only install the zenmoi launcher to"
 	echo "                    ~/.local/bin"
 	echo "  uninstall          remove the installed components"
+	echo "  reinstall          remove the installed components and install"
+	echo "                    them again from zenrex"
 	echo "  clear              empty the state store for a fresh install"
-	echo "  status             show the sync state of the installed files"
-	echo "  diff               show the changes of the installed files"
-	echo "  apply [--all]      apply the changes of the copied files to zenrex"
-	echo "  sync [--all]       list the changed configs and apply them"
+	echo "  status             show the sync direction of the installed files"
+	echo "  diff               show the changes of both sides"
+	echo "  pull [<diff file>] apply the changes of the installed files"
+	echo "                    to zenrex"
+	echo "  push               update the installed files with the zenrex"
+	echo "                    changes"
+	echo "  sync               pull and push the changes per component"
 }
 
 main () {
-	local cmd="${1:-}" ret=0
+	local cmd ret=0 unattended=0
+	local args=() arg
+
+	# The global --unattended option runs without asking, the
+	# ZENMOI_UNATTENDED environment variable presets it, e.g. for the
+	# generator scripts.
+	for arg in "$@"; do
+		if [ "$arg" = "--unattended" ]; then
+			unattended=1
+		else
+			args+=("$arg")
+		fi
+	done
+	set -- "${args[@]}"
+	if [ "$unattended" -eq 1 ]; then
+		ZENMOI_UNATTENDED=1
+		export ZENMOI_UNATTENDED
+	fi
+	cmd="${1:-}"
 
 	case "$cmd" in
 	install)
@@ -1648,25 +2278,72 @@ main () {
 		install_self
 		;;
 	uninstall)
+		shift
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
 		cmd_uninstall
 		;;
+	reinstall)
+		shift
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
+		cmd_reinstall
+		;;
 	clear)
+		shift
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
 		cmd_clear
 		;;
 	status)
+		shift
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
 		cmd_status
 		;;
 	diff)
+		shift
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
 		cmd_diff || ret=$?
 		exit "$ret"
 		;;
-	apply)
+	pull)
 		shift
-		cmd_apply "${1:-}"
+		if [ "$#" -gt 1 ]; then
+			usage >&2
+			exit 1
+		fi
+		cmd_pull "${1:-}" || ret=$?
+		exit "$ret"
+		;;
+	push)
+		shift
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
+		cmd_push || ret=$?
+		exit "$ret"
 		;;
 	sync)
 		shift
-		cmd_sync "${1:-}"
+		if [ "$#" -gt 0 ]; then
+			usage >&2
+			exit 1
+		fi
+		cmd_sync || ret=$?
+		exit "$ret"
 		;;
 	*)
 		usage >&2

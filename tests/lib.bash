@@ -118,6 +118,15 @@ assert_file () {
 	fi
 }
 
+# assert_same <file> <file> <description>: the same content.
+assert_same () {
+	if cmp -s "$1" "$2"; then
+		t_ok "$3"
+	else
+		t_fail "$3 ($1 differs from $2)"
+	fi
+}
+
 assert_missing () {
 	if [ ! -e "$1" ] && [ ! -L "$1" ]; then
 		t_ok "$2"

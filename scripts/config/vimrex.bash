@@ -20,6 +20,7 @@
 # it is downloaded by the tools setup and not part of zenrex.
 #
 # Usage: vimrex.bash install|uninstall|list|diff|apply [vim|nvim|both] [--all]
+#        vimrex.bash regen <mirror> [vim|nvim|both]
 
 # Stop on first error.
 set -e
@@ -85,7 +86,7 @@ prepare_path () {
 		rm "$dst"
 		return 0
 	fi
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		echo "Skip: $(tilde "$dst") already exists."
 		return 1
 	fi
@@ -111,7 +112,7 @@ prepare_tree_root () {
 		rm "$root"
 		return 0
 	fi
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		echo "Skip: $(tilde "$root") is a link."
 		return 1
 	fi
@@ -152,7 +153,7 @@ prepare_dir () {
 		return 0
 		;;
 	esac
-	if [ ! -t 0 ]; then
+	if ! is_interactive; then
 		echo "Skip: $(tilde "$dst") is a link."
 		return 1
 	fi
@@ -434,7 +435,7 @@ apply_suite () {
 			continue
 		fi
 		if [ "$all" -ne 1 ]; then
-			if [ ! -t 0 ]; then
+			if ! is_interactive; then
 				echo "Skip: $(tilde "$dst"), run with --all to apply without asking."
 				skipped=1
 				continue
@@ -462,12 +463,21 @@ apply_suite () {
 usage () {
 	echo "Usage: vimrex.bash install|uninstall|list|diff|apply" \
 		"[vim|nvim|both] [--all]" >&2
+	echo "       vimrex.bash regen <mirror> [vim|nvim|both]" >&2
 }
 
 main () {
-	local cmd="${1:-}" editor="" all=0 arg
+	local cmd="${1:-}" mirror="" editor="" all=0 arg
 
 	shift
+	if [ "$cmd" = "regen" ]; then
+		if [ $# -lt 1 ]; then
+			usage
+			exit "$EXIT_ERROR"
+		fi
+		mirror="$1"
+		shift
+	fi
 	for arg in "$@"; do
 		case "$arg" in
 		vim | nvim | both)
@@ -500,6 +510,9 @@ main () {
 		;;
 	list)
 		list_dst_srcs "$editor"
+		;;
+	regen)
+		regen_suite "$mirror" "$editor"
 		;;
 	diff)
 		diff_suite "$editor"

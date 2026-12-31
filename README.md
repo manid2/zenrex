@@ -43,7 +43,7 @@ How to Use?
 
 ```bash
 cd zenrex
-./zenmoi install # or uninstall
+./zenmoi install   # or uninstall, reinstall
 ```
 
 You can also install or uninstall individual components:
@@ -63,9 +63,11 @@ installed when its tool is available, a missing tool is reported so it can
 be installed and the install run again.
 
 During interactive installation, choose your preferred shell (`bash` or
-`zsh`) and editor (`vim`, `nvim`, or `both`). For unattended installation,
-use defaults or preset preferences with `ZENMOI_SHELL` and `ZENMOI_EDITOR`.
-Existing files are never overwritten without permission.
+`zsh`) and editor (`vim`, `nvim`, or `both`). An unattended install applies
+the defaults instead of asking, either with the `--unattended` option or by
+presetting preferences with `ZENMOI_SHELL` and `ZENMOI_EDITOR`. Existing
+files are never overwritten without permission, a config that is kept is
+never recorded in the state store so zenmoi leaves it alone from then on.
 
 Installing and uninstalling is safe: an existing config is either kept or
 replaced with the user's permission, and a replaced file is backed up first.
@@ -74,25 +76,45 @@ The install saves the state of the installed files to the persistent data at
 this data to remove only the files installed by zenmoi. Modified
 configurations are preserved and failed installations are rolled back.
 
+### Two way sync
+
+The installed configs and the zenrex repo are synced in both directions.
 The state store is a CSV table with one record per installed file and the
-columns: type, source and destination. No checksums are recorded: `zenmoi
-status` compares the installed files with their zenrex sources or, for the
-generated configs, with a fresh regeneration and reports each one as in
-sync, diverged or missing, `zenmoi diff` shows the changes themselves:
+columns: type, source and destination, and the baseline store next to it
+records the sha256 of the content both sides agreed on at the last install,
+pull, push or sync. Comparing both sides with that baseline tells the
+direction of every change, and `zenmoi status` reports each component as
+in sync, local change, zenrex change, conflict or missing while `zenmoi
+diff` shows the changes of both sides with their direction:
 
 ```bash
-./zenmoi status # show the sync state of the installed files
-./zenmoi diff   # show the changes of the installed files
+./zenmoi status # show the sync direction of the installed files
+./zenmoi diff   # show the changes of both sides
 ```
 
 The installed configs are meant to be freely edited and adapted on each
-machine. Their changes can be applied back into the zenrex repo for
-committing:
+machine, and the zenrex repo is meant to be edited on any machine:
 
 ```bash
-./zenmoi apply        # apply the changes of the installed files to zenrex
-./zenmoi sync         # list the changed configs and apply them to zenrex
+./zenmoi pull   # apply the changes of the installed files to zenrex
+./zenmoi push   # update the installed files with the zenrex changes
+./zenmoi sync   # pull and push the changes per component
 ```
+
+A component that changed on both sides conflicts and is never merged
+silently: an interactive `zenmoi sync` asks which side to keep, an
+unattended run only reports the conflict with the ways to resolve it, e.g.
+`zenmoi reinstall` to take the zenrex side or reverting the zenrex changes
+to keep the local side:
+
+```bash
+./zenmoi reinstall # remove the installed components, install them again
+```
+
+A reinstall discards the local changes of the installed configs: modified
+files are backed up with a `.bak` suffix first, files that zenrex also has
+are removed without a backup. Only the files tracked in the state store
+are ever touched, and the recorded preferences are reused.
 
 You can edit configs on the machine and in the zenrex repo independently,
 syncing diffs only when explicitly requested—unlike symlinks, which prevented
@@ -131,13 +153,13 @@ are kept and the next `zenmoi install` records them again:
 Unattended install applying the defaults, e.g. in a setup script:
 
 ```bash
-./zenmoi install < /dev/null
+./zenmoi install --unattended
 ```
 
 Unattended install with preset preferences:
 
 ```bash
-ZENMOI_EDITOR=nvim ./zenmoi install < /dev/null
+ZENMOI_EDITOR=nvim ./zenmoi install --unattended
 ```
 
 Developer Tools

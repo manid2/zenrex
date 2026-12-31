@@ -21,6 +21,7 @@
 # regenerate the rc before it replaces this file.
 #
 # Usage: shrex.bash install|uninstall|list|diff|apply [bash|zsh] [--all]
+#        shrex.bash regen <mirror> [bash|zsh]
 
 # Stop on first error.
 set -e
@@ -113,6 +114,7 @@ gen_rc () {
 usage () {
 	echo "Usage: shrex.bash install|uninstall|list|diff|apply" \
 		"[bash|zsh] [--all]" >&2
+	echo "       shrex.bash regen <mirror> [bash|zsh]" >&2
 }
 
 # login_shell prints the login shell of the user, bash when unknown.
@@ -147,6 +149,17 @@ regen_rc () {
 		;;
 	esac
 	[ -f "$out" ]
+}
+
+# regen_rc_mirror regenerates the rc of a shell into a mirror directory
+# at its absolute destination path, the installer uses it to diff, hash
+# and push the fresh content of its records.
+# Usage: regen_rc_mirror <mirror> <shell>
+regen_rc_mirror () {
+	local mirror="$1" shell="$2" out
+	out="$mirror$(conf_of "$shell")"
+	mkdir -p "$(dirname "$out")"
+	regen_rc "$out" "$shell"
 }
 
 # diff_rc shows the changes of the rc of a shell against a fresh
@@ -301,7 +314,7 @@ apply_rc () {
 	sed 's/^/  - /' "$d/removed"
 
 	if [ "$all" -ne 1 ]; then
-		if [ ! -t 0 ]; then
+		if ! is_interactive; then
 			echo "Skip: $(tilde "$conf"), run with --all to apply without asking."
 			rm -rf "$d"
 			exit "$EXIT_SKIP"
@@ -361,9 +374,17 @@ regen_patched_rc () {
 }
 
 main () {
-	local cmd="${1:-}" shell="" all=0 arg conf
+	local cmd="${1:-}" mirror="" shell="" all=0 arg conf
 
 	shift
+	if [ "$cmd" = "regen" ]; then
+		if [ $# -lt 1 ]; then
+			usage
+			exit "$EXIT_ERROR"
+		fi
+		mirror="$1"
+		shift
+	fi
 	for arg in "$@"; do
 		case "$arg" in
 		bash | zsh)
@@ -405,6 +426,9 @@ main () {
 		;;
 	list)
 		echo "$conf"
+		;;
+	regen)
+		regen_rc_mirror "$mirror" "$shell"
 		;;
 	diff)
 		diff_rc "$shell"

@@ -8,6 +8,9 @@
 #   uninstall - remove the config when it was not modified after generation
 #   list      - print the destination files with their repo source, tab
 #               separated, so the installer can track them in its state
+#   regen     - regenerate the config into the mirror directory of the
+#               first argument, at its absolute destination path, so the
+#               installer can diff, hash and push its fresh content
 #   diff      - show the changes of the config against a fresh
 #               regeneration, exits 1 when they differ like diff
 #   apply     - sync the changes of the config back into this script and
@@ -41,6 +44,13 @@ tilde () {
 		echo "$1"
 		;;
 	esac
+}
+
+# Check if the run is interactive, i.e. stdin is a terminal and the
+# unattended mode is not preset with the ZENMOI_UNATTENDED environment
+# variable or the --unattended option of zenmoi.
+is_interactive () {
+	[ -z "${ZENMOI_UNATTENDED:-}" ] && [ -t 0 ]
 }
 
 # Prompt the user with a yes/no question.
@@ -97,7 +107,7 @@ require_tool () {
 # Print the usage of a generator script.
 # Usage: gen_usage <script-name>
 gen_usage () {
-	echo "Usage: $1 install|uninstall|list|diff|apply [--all]" >&2
+	echo "Usage: $1 install|uninstall|list|regen|diff|apply [--all]" >&2
 }
 
 # Prepare a config target for generation:
@@ -115,7 +125,7 @@ prepare_target () {
 		return 0
 	fi
 	if [ -f "$file" ]; then
-		if [ ! -t 0 ]; then
+		if ! is_interactive; then
 			# Not interactive so skip instead of overwriting.
 			echo "Skip: $(tilde "$file") already exists."
 			return 1

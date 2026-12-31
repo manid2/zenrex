@@ -19,6 +19,7 @@
 # regenerate the config before it replaces this file.
 #
 # Usage: gitconfig.bash install|uninstall|list|diff|apply [--all]
+#        gitconfig.bash regen <mirror>
 
 # Stop on first error.
 set -e
@@ -85,7 +86,7 @@ install_gitconfig () {
 	local user_name="" user_email=""
 
 	if [ -f "$gitconfig" ]; then
-		if [ ! -t 0 ]; then
+		if ! is_interactive; then
 			# Not interactive so skip instead of overwriting.
 			echo "Skip: $(tilde "$gitconfig") already exists."
 			exit "$EXIT_SKIP"
@@ -100,6 +101,12 @@ install_gitconfig () {
 		user_email="$(git config --global user.email || true)"
 		backup_file "$gitconfig"
 	fi
+
+	# Identity presets, e.g. of a zenmoi reinstall that removed the
+	# config file, used when the identity is not known from an existing
+	# config.
+	user_name="${user_name:-${ZENMOI_GIT_NAME:-}}"
+	user_email="${user_email:-${ZENMOI_GIT_EMAIL:-}}"
 
 	# Prompt for identity when it is not known.
 	if [ -z "$user_name" ] || [ -z "$user_email" ]; then
@@ -197,7 +204,8 @@ ini_keys () {
 
 # regen_with regenerates the config with a script into the given fresh
 # file, the identity of the existing config is piped to its prompts so
-# the generated content matches this machine.
+# the generated content matches this machine. The identity presets of
+# the environment are unset so the piped identity wins.
 # Usage: regen_with <script> <out file>
 regen_with () {
 	local script="$1" out="$2" name="" email=""
@@ -209,8 +217,19 @@ regen_with () {
 	email="$(git config --global user.email || true)"
 	rm -f "$out"
 	printf '%s\n%s\n' "$name" "$email" | \
+		env -u ZENMOI_GIT_NAME -u ZENMOI_GIT_EMAIL \
 		GIT_CONFIG_GLOBAL="$out" bash "$script" install > /dev/null 2>&1
 	[ -f "$out" ]
+}
+
+# regen_gitconfig regenerates the config into a mirror directory at its
+# absolute destination path, the installer uses it to diff, hash and
+# push the fresh content of its records.
+# Usage: regen_gitconfig <mirror>
+regen_gitconfig () {
+	local out="$1$gitconfig"
+	mkdir -p "$(dirname "$out")"
+	regen_with "${BASH_SOURCE[0]}" "$out"
 }
 
 # regen_pristine regenerates the config into the given file as the
@@ -392,7 +411,7 @@ apply_gitconfig () {
 	sed 's/^/  - /' "$d/del"
 
 	if [ "$all" -ne 1 ]; then
-		if [ ! -t 0 ]; then
+		if ! is_interactive; then
 			echo "Skip: $(tilde "$gitconfig"), run with --all to apply without asking."
 			rm -rf "$d"
 			exit "$EXIT_SKIP"
@@ -448,6 +467,14 @@ main () {
 		;;
 	list)
 		echo "$gitconfig"
+		;;
+	regen)
+		shift
+		if [ $# -ne 1 ]; then
+			gen_usage gitconfig.bash
+			exit "$EXIT_ERROR"
+		fi
+		regen_gitconfig "$1"
 		;;
 	diff)
 		diff_gitconfig
